@@ -6,6 +6,67 @@ Complete version history for the Ghidra MCP Server project.
 
 ## v7.0.0 (unreleased) — major: tool consolidation, JSON response contract, MCP conformance suite, documentation-correctness linting
 
+### Fixed — every `@Param` description stopped at the bridge, so no tool parameter reached the model documented (@coffeegrind123, PR #425)
+
+The server publishes a `description` for every documented `@Param` in
+`/mcp/schema`, and `schema.py` parsed them into `input_schema` correctly. But
+`_build_tool_function` built the generated handler's signature from name, type
+and default only. FastMCP derives `inputSchema` from that signature via pydantic,
+so the text stopped there — every parameter was documented on the server and
+undocumented at the point of use.
+
+Measured against a live 12.1.2 server (239 tool defs, 273 registered tools):
+
+| | before | after |
+| --- | --- | --- |
+| parameters carrying a description | **0 of 858 (0%)** | **527 of 858 (61%)** |
+| tools with no description at all | 1 | 0 |
+
+Not "few" — **zero**. A model calling `rename_function` or `set_comment` saw
+parameter names and types with no explanation and had to guess formats the
+server had already spelled out.
+
+Generated parameters are now annotated `Annotated[T, Field(description=...)]`
+when the schema carries a description; parameters without one stay bare rather
+than gaining an empty `Field`. The annotation is metadata only — dispatch,
+types, defaults and required-ness are untouched, and a test pins that a call
+still produces the same endpoint and the same body.
+
+Three static tools were fixed alongside it. `import_file` matters most: it
+shadows the server endpoint of the same name via `STATIC_TOOL_NAMES`, so all
+five of its documented parameters were dropped even though the server describes
+them. `list_instances` had lost its docstring to the
+`_list_instances_tool`/`_list_instances_sync` split (8a8ded2) and was the one
+tool in the catalog with no description at all.
+
+The remaining 331 undescribed parameters are a Java-side gap — `@Param`
+declarations with no `description` (276 by static count across the tree) — not a
+bridge one. Every parameter the server documents now reaches the model.
+
+### Fixed — `dry_run` described itself as a guarantee it cannot keep
+
+The description added above for the bridge's synthetic `dry_run` promised that
+the server "validates the request and reports what would happen, leaving the
+program unmodified". It does not. `AnnotationScanner.createHandler` **runs** the
+call inside a transaction it always rolls back, which undoes Ghidra database
+writes and nothing else.
+
+The bridge attaches `dry_run` to every POST endpoint that does not declare its
+own — **117 of 120** — and **18** of those have effects a rollback cannot reach,
+including `/exit_ghidra`, `/delete_file`, `/run_ghidra_script` and
+`/server/admin/terminate_all_checkouts`. The branch is also skipped outright
+when no program resolves, so with nothing open the call runs for real.
+
+The hazard is that the sentence is *convincing*: a bare `dry_run: bool` already
+invites a model to infer "preview", and prose stating the program is left
+unmodified upgrades that inference into a guarantee — on, among others, the tool
+named `/delete_file`. The description now names the mechanism and its boundary,
+and a test pins the wording.
+
+The underlying defect is older and larger, and is **not** fixed here: the bridge
+synthesizes `dry_run` on 117 endpoints when the rollback can only honour it for
+the ~99 that are pure database writes.
+
 ### Tool consolidation (breaking) — 272 → 251 tools
 
 Redundant tools were folded into "one-or-many" survivors. **No capability was
