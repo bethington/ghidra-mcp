@@ -615,6 +615,34 @@ class TestParamDescriptionsReachSchema(unittest.TestCase):
         self.assertIn("dry_run", fn.__signature__.parameters)
         self.assertIsNotNone(self._described(fn, "dry_run"))
 
+    def test_synthetic_dry_run_does_not_promise_an_unmodified_program(self):
+        """The dry_run text must describe the mechanism, never guarantee an outcome.
+
+        The server does not validate-and-report; it RUNS the call inside a
+        transaction it always rolls back. That reaches Ghidra database writes and
+        nothing else, and the bridge attaches this parameter to 117 of 120 POST
+        endpoints -- 18 of which have effects a rollback cannot undo
+        (/exit_ghidra, /delete_file, /run_ghidra_script,
+        /server/admin/terminate_all_checkouts, ...). Wording that promises the
+        program is left unmodified is false on those, and a model reading it as a
+        guarantee would fire a destructive tool believing it was a preview.
+        """
+        from bridge_mcp_ghidra import _build_tool_function
+
+        schema = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+        desc = self._described(_build_tool_function("/rename_function", "POST", schema), "dry_run")
+
+        # Names the real mechanism.
+        self.assertIn("rolls back", desc.lower())
+        # Does not claim the call is merely inspected, nor that nothing changes.
+        for forbidden in ("leaving the program unmodified", "without applying", "validates the request"):
+            self.assertNotIn(forbidden, desc.lower(), f"dry_run description must not promise: {forbidden!r}")
+        # Says the rollback has a boundary.
+        self.assertTrue(
+            any(k in desc.lower() for k in ("outside the database", "still take place")),
+            "dry_run description must state that non-database effects are not undone",
+        )
+
     def test_description_does_not_disturb_dispatch(self):
         """The annotation is metadata only — calls must behave exactly as before."""
         from bridge_mcp_ghidra import _build_tool_function

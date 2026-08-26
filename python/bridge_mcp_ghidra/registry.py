@@ -152,13 +152,28 @@ def _build_tool_function(endpoint: str, http_method: str, params_schema: dict):
                 "dry_run",
                 inspect.Parameter.KEYWORD_ONLY,
                 default=False,
+                # Describe the MECHANISM, not an outcome. The server does not
+                # validate-and-report: it RUNS the call inside a transaction it
+                # always rolls back (AnnotationScanner.createHandler). That undoes
+                # Ghidra database writes and nothing else, and the bridge attaches
+                # this parameter to every POST endpoint that does not declare its
+                # own -- 117 of 120, of which 18 have effects a rollback cannot
+                # reach (/exit_ghidra, /delete_file, /run_ghidra_script,
+                # /server/admin/terminate_all_checkouts, ...). Promising "leaves
+                # the program unmodified" there is false, and a model reading it
+                # as a guarantee would fire a destructive tool believing it was a
+                # preview. The rollback branch is also skipped entirely when no
+                # program resolves, so the call runs for real.
                 annotation=Annotated[
                     bool,
                     Field(
                         description=(
-                            "Preview the change without applying it. When true the server "
-                            "validates the request and reports what would happen, leaving the "
-                            "program unmodified. Defaults to false."
+                            "Preview mode. The server runs the call inside a transaction it "
+                            "always rolls back, then reports what would have happened. Only "
+                            "Ghidra database changes are undone -- effects outside the database "
+                            "(file and project operations, saves, script execution, analysis, "
+                            "external requests, process lifecycle) still take place. Requires an "
+                            "open program; with none open the call runs normally. Defaults to false."
                         )
                     ),
                 ],
