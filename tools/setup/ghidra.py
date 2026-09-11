@@ -2198,6 +2198,8 @@ def install_ghidratrace_for_debugger(
 
     Returns 0 on success / no-op, nonzero on installer failure.
     """
+    from .requirements import ensure_uv_available
+
     wheel_dir = ghidra_path / "Ghidra" / "Debug" / "Debugger-rmi-trace" / "pypkg" / "dist"
     wheels = sorted(wheel_dir.glob("ghidratrace-*-py3-none-any.whl"))
     if not wheels:
@@ -2234,6 +2236,12 @@ def install_ghidratrace_for_debugger(
         for command in (protobuf_command, ghidratrace_command):
             print("DRY RUN:", end=" ")
             print_command(command)
+        return 0
+
+    try:
+        ensure_uv_available()
+    except FileNotFoundError as exc:
+        print(f"  {exc} — skipping ghidratrace install")
         return 0
 
     # protobuf>=6.31.0 is gated separately by ghidratrace.setuputils — install

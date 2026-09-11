@@ -1332,6 +1332,7 @@ def test_install_ghidratrace_invokes_uv_for_target_python(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     from tools.setup import ghidra
+    from tools.setup import requirements
 
     wheel_dir = tmp_path / "ghidra_install" / "Ghidra" / "Debug" / "Debugger-rmi-trace" / "pypkg" / "dist"
     wheel_dir.mkdir(parents=True)
@@ -1341,6 +1342,9 @@ def test_install_ghidratrace_invokes_uv_for_target_python(
     fake_py.write_text("", encoding="utf-8")
     monkeypatch.setenv("GHIDRA_DEBUGGER_PYTHON", str(fake_py))
     monkeypatch.setattr(ghidra, "uv_executable", lambda: "uv-test")
+    # The pre-install availability check is exercised separately below --
+    # keep this test focused on the two real pip invocations.
+    monkeypatch.setattr(requirements, "ensure_uv_available", lambda: "uv-test")
 
     invocations: list[list[str]] = []
 
@@ -1372,6 +1376,45 @@ def test_install_ghidratrace_invokes_uv_for_target_python(
     ]
     assert "--reinstall" in invocations[1]
     assert str(wheel) in invocations[1]
+
+
+def test_install_ghidratrace_skips_gracefully_when_uv_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    """A missing uv must fail soft, not crash install-ghidra-deps with a raw
+    FileNotFoundError. install_ghidratrace_for_debugger is documented and
+    called as best-effort -- its caller discards the return value on the
+    theory that a failure here never blocks the main JAR-install setup."""
+    from tools.setup import ghidra
+    from tools.setup import requirements
+
+    wheel_dir = tmp_path / "ghidra_install" / "Ghidra" / "Debug" / "Debugger-rmi-trace" / "pypkg" / "dist"
+    wheel_dir.mkdir(parents=True)
+    wheel = wheel_dir / "ghidratrace-12.1-py3-none-any.whl"
+    wheel.write_bytes(b"")
+    fake_py = tmp_path / "debugger-python.exe"
+    fake_py.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GHIDRA_DEBUGGER_PYTHON", str(fake_py))
+
+    def raise_missing_uv():
+        raise FileNotFoundError(
+            "uv is not available — `uv --version` could not be run."
+        )
+
+    monkeypatch.setattr(requirements, "ensure_uv_available", raise_missing_uv)
+
+    def fail_if_called(*_a, **_kw):
+        raise AssertionError(
+            "subprocess.run must not run once uv is confirmed missing"
+        )
+
+    monkeypatch.setattr(ghidra.subprocess, "run", fail_if_called)
+
+    rc = ghidra.install_ghidratrace_for_debugger(
+        tmp_path, tmp_path / "ghidra_install"
+    )
+    assert rc == 0
+    assert "skipping ghidratrace install" in capsys.readouterr().out
 
 
 def test_run_release_regression_catches_debugger_skip(
