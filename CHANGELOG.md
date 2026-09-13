@@ -124,6 +124,48 @@ One shape bug this exposed and fixed: parameters can now declare that an empty
 string is *meaningful*, rather than treating empty as absent. Clearing a comment
 did not work end to end before that.
 
+### Every schema parameter now describes itself
+
+`/mcp/schema` used to advertise **294 parameters with no description at all** —
+239 of the 674 `@Param` declarations on `@McpTool` methods, plus all 55
+parameters of the hand-registered routes in `ManualToolDescriptors`. The bridge
+builds each tool's `inputSchema` from that schema, so those reached the model as
+a bare name and a type, and it had to guess formats the server already knew:
+whether an address wants a `0x` prefix, whether a count is bytes or elements,
+what a boolean does in its *false* state. That guessing is the expensive half of
+a large tool surface, and nothing failed while it went on — the annotation
+compiled, the endpoint worked, the schema was just quieter than it should be.
+
+All 294 are now written against what the code actually does with the value, and
+`ParamDescriptionCoverageTest` (offline) fails the build if a new one appears.
+
+The descriptions record behaviour that was previously only discoverable by
+experiment, for example:
+
+- **Paging is not uniform.** Endpoints going through `ServiceUtils.paged` treat
+  `limit <= 0` as "no limit"; `search_strings`, `list_functions_enhanced`,
+  `list_external_locations`, `search_functions_enhanced` and `find_code_gaps`
+  slice by hand, so `limit=0` returns an **empty** page there. `list_class_members`
+  is neither — it clamps `limit` to a minimum of 1, so `0` returns one member.
+- **Units.** `create_array_type.length` is elements; `resize_struct.new_size`,
+  `create_memory_block.size`, `add_struct_field.offset`, `max_scan_bytes` and
+  `field_offset` are bytes; `search_strings.min_length` is characters of decoded
+  text.
+- **Silent no-ops.** `batch_rename_function_components.return_type` is resolved
+  by exact data-type-manager *path*, not the recursive resolver, and a failed
+  lookup is skipped without error while the call still reports success.
+- **Five parameters are accepted and never read** by the method that declares
+  them: `analyze_data_region.include_assembly_patterns`,
+  `detect_array_bounds.analyze_loop_bounds`, `detect_array_bounds.analyze_indexing`,
+  `get_assembly_context.include_patterns`, and
+  `run_ghidra_script.capture_output`. Each is now described as such rather than
+  as a switch that does something.
+
+One existing description was wrong rather than missing and is corrected:
+`search_strings.encoding` claimed to be a "String encoding filter (omit for all
+encodings)". It never filtered — the value is echoed into each match's
+`encoding` field, substituting the literal `ascii` when blank.
+
 ### MCP-protocol conformance suite
 
 `tests/conformance/` drives the server through a real MCP client rather than raw
@@ -135,6 +177,51 @@ It is the reason most of the fixes below are known at all. Reachability testing
 had been passing on tools that returned the wrong thing — one baseline case
 asserted `nonempty` against `"Search pattern is required"`, so it passed while
 testing nothing.
+
+### CI: the Python coverage ratchet, paid off instead of lowered
+
+The unit-test coverage gate had been red-lining pull requests that touch no
+Python at all — #442 is two `.md` files and reported Build Status=FAILURE, and 6
+of 8 open dependabot PRs were red for the same reason. The whole contributor
+queue looked stalled on review when it was blocked on a number.
+
+Nothing had got less tested. Commit `6f7e7e8` dissolved `scripts/` into
+`tools/`, and `tools/` is a coverage source while `scripts/` was not, so 533
+uncovered statements entered the DENOMINATOR in a single commit —
+`upgrade_project_language.py` (530 stmts / 343 missed),
+`build_reference_index.py` (147/147) and `ghidra_server_health_check.py`
+(43/43). The measured total fell to 57%, the floor was 58, and the gate sat on a
+knife-edge. Dropping it to 55 unblocked the queue but left the debt.
+
+The debt is now paid rather than hidden: those three operator scripts are
+**covered, not scoped out**. No module was added to `[tool.coverage.run] omit`.
+
+| Module | Before | After |
+| --- | --- | --- |
+| `tools/upgrade_project_language.py` | 35% (343 missed) | **99%** (1 missed) |
+| `tools/build_reference_index.py` | 0% (147 missed) | **99%** (1 missed) |
+| `tools/ghidra_server_health_check.py` | 0% (43 missed) | **98%** (1 missed) |
+| **total** | **57.24%** | **69.22%** |
+
+The one missed line in each is the `sys.exit(main())` under
+`if __name__ == "__main__"`, which cannot execute under import.
+
+Three new suites, ~150 tests, pinning behaviour rather than touching lines —
+`tests/unit/test_ghidra_server_health_check.py`,
+`tests/unit/test_build_reference_index.py` and
+`tests/unit/test_upgrade_project_language_main.py`. They cover the traps these
+scripts were built around: the 24h refusal on a repeat whole-project `--apply`
+(the tool is not idempotent and must not be used as its own verification), the
+MSYS `--folder` mangling that turns a run into a silent no-op, the reconciliation
+that catches a planned program which was never attempted, the checkout-leak
+bookkeeping, "saved" being distinct from "committed" on a shared project, the
+`bsim` password reaching each child on stdin and never argv, and `add_binary`
+verifying its ARTIFACT because `analyzeHeadless` exits 0 when a script throws.
+
+`--cov-fail-under` goes **55 → 67** against a measured 69.22% — a ~2 point
+margin, deliberately not the ~0.5 point knife-edge that caused the outage. The
+comment block in `.github/workflows/tests.yml` now records the whole history so
+the number is not re-derived from scratch next time.
 
 ### Fixed
 
