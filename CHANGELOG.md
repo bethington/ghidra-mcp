@@ -528,6 +528,9 @@ routed through the server's threading strategy, not filesystem-only.
 - Added `clear_data`, which undefines data without changing memory bytes and clears
   the complete containing item when no size is given. `inspect_memory_content` now
   reports the containing data item's type, size, label, value and offset.
+- `batch_set_comments` accepts generic `comments` of any of the five listing kinds
+  (`comment_type`), including null/empty clearing and the existing global
+  plate-comment checks.
 
 ### Fixed — class and namespace rename resolution
 
