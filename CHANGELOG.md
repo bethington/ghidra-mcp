@@ -513,6 +513,13 @@ routed through the server's threading strategy, not filesystem-only.
 - **`/find_type_users`** lists the functions whose decompilation references a data type,
   or one field of it.
 
+### Added — atomic batches for editing tools
+
+- `rename_function` (`renames`) and `create_function` (`items`) gain batch modes;
+  a batch rolls back entirely when any item fails or is rejected by a naming gate.
+  Creating a function at an existing entry with a different name renames it
+  through `rename_function`'s naming-quality gate.
+
 ### Performance — `get_functions` opens one decompiler per call (#575)
 
 Every decompile in a `get_functions` call -- each target and each caller decompiled for
