@@ -45,8 +45,11 @@ def _debugger_enabled(
 
       - GHIDRA_DEBUGGER_TOOLS=1/0 (or true/false/yes/no/on/off) forces on/off.
       - On Windows the server can run locally -> enabled.
-      - On non-Windows a *local* DEBUGGER_URL can never be served -> disabled;
-        a *remote* host (a Windows box running the server) -> enabled.
+      - On non-Windows -> disabled. A local URL can never be served there, and
+        a remote one is refused at call time: _debugger_request only proxies to
+        loopback, so registering for a remote host advertised 22 tools that
+        every call rejected. To reach a Windows box from Linux/macOS, forward
+        the port to loopback (e.g. an SSH tunnel) and set GHIDRA_DEBUGGER_TOOLS=1.
 
     The tool *functions* are always defined regardless; only their MCP
     registration is gated. Call-time failures (server down) are handled
@@ -59,7 +62,14 @@ def _debugger_enabled(
     if platform.startswith("win"):
         return True
     host = (urlparse(url).hostname or "").lower()
-    return host not in _LOCAL_DEBUGGER_HOSTS
+    if host not in _LOCAL_DEBUGGER_HOSTS:
+        logger.warning(
+            "GHIDRA_DEBUGGER_URL=%s is not loopback; the debugger proxy refuses non-loopback "
+            "URLs, so its tools are not registered. Forward the port to 127.0.0.1 and set "
+            "GHIDRA_DEBUGGER_TOOLS=1.",
+            url,
+        )
+    return False
 
 
 _DEBUGGER_ACTIVE = _debugger_enabled()

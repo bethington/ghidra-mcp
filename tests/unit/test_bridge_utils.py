@@ -2008,11 +2008,20 @@ class TestDebuggerEnabled(unittest.TestCase):
 
         self.assertFalse(_debugger_enabled(url="http://[::1]:8099", platform="linux", override=None))
 
-    def test_enabled_on_non_windows_with_remote_host(self):
-        """A remote Windows host running the server is reachable from Linux."""
+    def test_disabled_on_non_windows_with_remote_host(self):
+        """A remote URL is refused at call time (loopback only), so it must not register."""
         from bridge_mcp_ghidra import _debugger_enabled
 
-        self.assertTrue(_debugger_enabled(url="http://winbox.lan:8099", platform="linux", override=None))
+        self.assertFalse(_debugger_enabled(url="http://winbox.lan:8099", platform="linux", override=None))
+
+    def test_override_enables_a_tunnelled_loopback_url_off_windows(self):
+        """The supported route from Linux: forward the port to loopback, then opt in."""
+        from bridge_mcp_ghidra import _debugger_enabled
+        from bridge_mcp_ghidra.validation import validate_server_url
+
+        url = "http://127.0.0.1:18099"
+        self.assertTrue(_debugger_enabled(url=url, platform="linux", override="1"))
+        self.assertTrue(validate_server_url(url), "the call path must accept what registration enables")
 
     def test_enabled_on_windows_with_local_url(self):
         from bridge_mcp_ghidra import _debugger_enabled
