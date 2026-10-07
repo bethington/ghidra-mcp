@@ -604,13 +604,15 @@ hosts register the bridge's 22 `debugger_*` proxy tools:
 
 - **Windows:** always, because the server can run locally. A call then fails
   with a connection error if no server is listening.
-- **Linux/macOS:** only when `GHIDRA_DEBUGGER_URL` names a non-loopback host.
-- `GHIDRA_DEBUGGER_TOOLS=1` or `=0` forces registration on or off anywhere.
+- **Linux/macOS:** only with `GHIDRA_DEBUGGER_TOOLS=1`.
+- `GHIDRA_DEBUGGER_TOOLS=0` turns them off anywhere.
 
 Calls are only ever proxied to a loopback URL (`127.0.0.1`, `localhost` or
-`::1`); a non-loopback `GHIDRA_DEBUGGER_URL` is refused at call time. In
-practice the server (dbgeng, Windows-only) must run on the same Windows
-machine as the bridge.
+`::1`); a non-loopback `GHIDRA_DEBUGGER_URL` is refused at call time, so off
+Windows the tools are not registered for one. The server (dbgeng) is
+Windows-only, so run it on the bridge's machine, or forward its port to
+loopback (for example an SSH tunnel to the Windows box) and set
+`GHIDRA_DEBUGGER_TOOLS=1`.
 
 The bridge reads these from its own process environment (the MCP client's
 `env` block, or your shell); it does not read a `.env` file. The debugger
@@ -819,8 +821,8 @@ bridge-mcp-ghidra
 ### The `debugger_*` tools do not appear
 
 **Cause:** On Windows they are registered unless `GHIDRA_DEBUGGER_TOOLS=0`; on
-Linux and macOS they are not registered for a loopback URL, and the server they
-proxy to (dbgeng) is Windows-only. That server lives in the `d2-game-exe`
+Linux and macOS only with `GHIDRA_DEBUGGER_TOOLS=1`, because the server they
+proxy to (dbgeng) is Windows-only and the proxy accepts only a loopback URL. That server lives in the `d2-game-exe`
 repository since 2026-08-11 — this repo ships the proxies, not the server.
 
 **Solution:** run the bridge on the Windows machine that runs the debugger

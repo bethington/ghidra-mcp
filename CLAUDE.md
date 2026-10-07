@@ -88,7 +88,9 @@ AI Tools <-> MCP Bridge (python/bridge_mcp_ghidra/) <-> McpHttpServer (in the GU
   HTTP server on port 8099 whose `d2/conventions.py` made it game-side. What
   stays here is the **bridge proxy** — 22 tools in
   `python/bridge_mcp_ghidra/debugger.py` that forward to whatever
-  `GHIDRA_DEBUGGER_URL` names, registered only when that variable is set. The
+  `GHIDRA_DEBUGGER_URL` names (default `http://127.0.0.1:8099`). They register by
+  default on Windows; elsewhere only with `GHIDRA_DEBUGGER_TOOLS=1`, because the
+  proxy refuses any non-loopback URL (forward the port to reach another box). The
   debugger's HTTP surface is now a contract between two repos: a route or
   payload change there breaks these proxies with no single CI run to catch it.
 - **Headless**: `src/main/java/com/xebyte/headless/` -- standalone server without GUI. `HeadlessManagementService` carries only the project lifecycle (create/open/close/delete/list projects); GZF/GAR export, import, archive and restore are `ProjectLifecycleService`, on both servers. Opening, importing and checking in programs are shared (`ProgramScriptService` over `ProjectProgramProvider`, which both providers extend). The identity routes (`/check_connection`, `/mcp/health`, `/mcp/instance_info`) are `McpHttpServer`'s own, identical on both servers bar `server_kind`.
@@ -282,7 +284,8 @@ The debugger server itself lives in `d2-game-exe` now. To use its 22 proxy
 tools, run it there and point this bridge at it:
 
 ```bash
-export GHIDRA_DEBUGGER_URL=http://127.0.0.1:8099   # unset => the 22 tools are not registered
+export GHIDRA_DEBUGGER_URL=http://127.0.0.1:8099   # the default; loopback only
+export GHIDRA_DEBUGGER_TOOLS=1                     # needed off Windows (on by default on Windows)
 ```
 
 The bridge is a package under `python/bridge_mcp_ghidra/` and ships as a wheel
