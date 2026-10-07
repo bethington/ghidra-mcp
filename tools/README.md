@@ -6,30 +6,27 @@ Utility scripts and tooling for the Ghidra MCP Server project.
 
 ```text
 tools/
-├── setup/                         # Project setup, build, deploy, version-bump CLI
+├── setup/                         # setup, build, deploy, version-bump CLI
 │                                  #   python -m tools.setup --help
-├── audit_endpoint_categories.py   # tests/endpoints.json categories vs @McpTool annotations
-├── audit_server_scope.py          # derive which server (GUI / headless) serves each endpoint
-├── gen_readme_api_reference.py    # render README's API Reference from tests/endpoints.json
+├── context_analysis/              # tool-schema context-window measurement
+├── audit_endpoint_categories.py   # catalog `category` vs @McpTool annotations
+├── audit_server_scope.py          # derives each endpoint's `servers` field
+├── gen_readme_api_reference.py    # renders README's API Reference section
 ├── param_description_inventory.py # @Param annotations with no description
-├── release_evidence.py            # recorded live-regression evidence for the release gate
-├── ghidra_server_health_check.py  # bounded health probe with an opt-in layered doctor mode
-├── upgrade_project_language.py    # upgrade a shared project's programs to a new SLEIGH version
-├── build_reference_index.py       # build a BSim reference index from labelled binaries
-├── context_analysis/              # measure MCP tool-schema context cost
-└── launch-ghidra-scoped.ps1       # launch Ghidra with GHIDRA_MCP_PROJECT_FOLDER set
+├── release_evidence.py            # live-regression evidence for release.yml
+├── ghidra_server_health_check.py  # bounded health probe and doctor mode
+├── upgrade_project_language.py    # SLEIGH language upgrade for a project
+├── build_reference_index.py       # BSim reference index from labelled binaries
+└── launch-ghidra-scoped.ps1       # start Ghidra scoped to one project folder
 ```
 
-## Looking for the function-documentation CLI?
+## Legacy function-documentation scripts
 
 Three older scripts (`scan_undocumented_functions.py`,
-`scan_functions_mcp.py`, `document_function.py`) used to live here.
-They were archived to
-[`docs/archive/legacy-tools/`](../docs/archive/legacy-tools/) in v5.10.
-Automated function documentation is not part of this repository: drive
-the MCP tools directly from your AI client (see
-[`docs/prompts/FUNCTION_DOC_WORKFLOW_V5.md`](../docs/prompts/FUNCTION_DOC_WORKFLOW_V5.md))
-or from your own orchestration on top of the HTTP API.
+`scan_functions_mcp.py`, `document_function.py`) were archived to
+`docs/archive/legacy-tools/` in v5.10 and **removed in 7.0.0**: they called
+endpoints the 7.0.0 tool consolidation removed, so they no longer ran. They
+survive in git history (`git log --all -- docs/archive/legacy-tools`).
 
 ## Setup CLI
 
@@ -55,11 +52,12 @@ workflow including the Gradle alternative.
 
 If you have a one-off script that genuinely doesn't fit inside
 `tools/setup/` or `ghidra_scripts/`, drop a standalone file here with a
-clear docstring and add it to the tree above. Most of the time, though,
-the right home for new utility code is one of those two existing
-locations.
+clear docstring and add a line to the tree above. Most of the time,
+though, the right home for new utility code is one of those two
+existing locations.
 
 ---
 
-All tools that talk to a running server connect to Ghidra MCP Server via
-HTTP (default: `http://127.0.0.1:8089`).
+The scripts that talk to a running server (the health check, the language
+upgrade's `--verify`) use its HTTP endpoint (default: `http://127.0.0.1:8089`).
+The audit and render scripts read the repository only.
