@@ -1,5 +1,16 @@
 # Quick Reference: Running Documentation Propagation Scripts
 
+> **Status (7.0.0): the three scripts this page names no longer exist under
+> these names.** The closest scripts in `ghidra_scripts/` are
+> `Propagate_BuildHashIndexFolder.java`, `Propagate_BatchAllVersions.java` and
+> `Propagate_FixSymbolConflicts.java` (Script Manager category
+> *Diablo 2.Propagation*). They use the same `~/ghidra_function_hash_index.json`,
+> but their dialogs differ from the ones described below: only the index builder
+> still offers Start Fresh / Merge with Existing, the batch propagator asks
+> nothing, and the conflict fixer asks a single yes/no question. Read a script's
+> header before running it. The rest of this page is a session note from one
+> Diablo II project, kept for context.
+
 ## Files Location
 
 All scripts are copied to: `C:\Users\benam\ghidra_scripts\`
@@ -254,6 +265,4 @@ Can invoke scripts through MCP server (requires custom bridge development)
 
 ---
 
-**Scripts Ready**: ✅ All three scripts are in place and ready to use
-**Documentation**: ✅ Complete with examples and troubleshooting
-**Next Action**: Run BuildHashIndex_ProjectFolder on Storm.dll
+See the status note at the top: the script names above are historical.
