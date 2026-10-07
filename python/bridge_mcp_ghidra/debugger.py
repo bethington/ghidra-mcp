@@ -148,7 +148,8 @@ def _debugger_request(
         return json.dumps(
             {
                 "error": f"Debugger server not running at {DEBUGGER_URL}. "
-                "Start it with: uv run python -m debugger (or: python -m debugger)"
+                "The debugger server lives in the d2-game-exe repo: start it there with "
+                "`python -m debugger`, or set GHIDRA_DEBUGGER_URL to one that is running."
             }
         )
     except Exception as e:
@@ -301,8 +302,8 @@ def debugger_list_breakpoints() -> str:
 def debugger_continue() -> str:
     """Resume execution of the debugged process.
 
-    Returns immediately. The process runs until a breakpoint is hit,
-    an exception occurs, or debugger_interrupt() is called.
+    Returns immediately. The process runs until a breakpoint is hit
+    or an exception occurs.
     """
     return _debugger_request("POST", "/debugger/go")
 
