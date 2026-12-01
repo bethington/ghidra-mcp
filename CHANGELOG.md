@@ -8,6 +8,19 @@ Complete version history for the Ghidra MCP Server project.
 
 Changes on `dev` after 7.1.0.
 
+### Fixed: `list_strings` supports configurable `min_length` (#689)
+
+- Added optional `min_length` query parameter (default `4`, pass `1` for short
+  strings or `0` for no length limit; rejects values `< 0`) to `/list_strings`,
+  replacing the hardcoded 4-character cutoff in `ServiceUtils.isQualityString`
+  with `isQualityString(str, minLength)`.
+- Explicit empty-string handling in `ServiceUtils.isQualityString(str, minLength)`
+  avoids `0.0 / 0` `NaN` behavior when `min_length=0`, and
+  `ServiceUtils.isStringData` now guards against a null `DataType`.
+- Updated the `/list_strings` tool description to document `min_length`, the
+  >=80% printable ASCII quality filter, and top-level `getDefinedData`
+  iteration.
+
 ### Fixed: headless `--help` names the fallback socket directory (#653)
 
 The help said the server always serves on
