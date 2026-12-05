@@ -1,5 +1,7 @@
 package com.xebyte.offline;
 
+import com.xebyte.core.AnnotationScanner;
+import com.xebyte.core.EndpointDef;
 import com.xebyte.core.ListingService;
 import com.xebyte.core.ProgramProvider;
 import com.xebyte.core.Response;
@@ -160,16 +162,61 @@ public class ListingServiceValidationTest extends TestCase {
         verifyNoInteractions(program);
     }
 
+    @SuppressWarnings("unchecked")
+    public void testListDefinedStringsDispatcherAppliesDefaultMinLength() throws Exception {
+        Program program = programWithDefinedData(List.of(
+                mockData("1000", "TerminatedCString", "x"),
+                mockData("1004", "TerminatedCString", "abcd")
+        ));
+        when(program.getName()).thenReturn("sample.bin");
+
+        ProgramProvider provider = mock(ProgramProvider.class);
+        when(provider.getAllOpenPrograms()).thenReturn(new Program[] { program });
+        when(provider.getCurrentProgram()).thenReturn(program);
+        when(provider.getProgram("sample.bin")).thenReturn(program);
+
+        AnnotationScanner scanner = new AnnotationScanner(
+                provider,
+                new NoopThreadingStrategy(),
+                new ListingService(provider, new NoopThreadingStrategy()));
+        EndpointDef endpoint = scanner.getEndpoints().stream()
+                .filter(ep -> "/list_strings".equals(ep.path()))
+                .findFirst()
+                .orElseThrow();
+
+        // Omitting min_length must apply @Param(defaultValue = "4") at the dispatcher boundary.
+        Map<String, Object> defaultData = okData(endpoint.handler().handle(Map.of(), Map.of()));
+        List<Map<String, Object>> defaultStrings = (List<Map<String, Object>>) defaultData.get("strings");
+        assertEquals(Integer.valueOf(1), defaultData.get("count"));
+        assertEquals(Integer.valueOf(1), defaultData.get("total"));
+        assertEquals(1, defaultStrings.size());
+        assertEquals("abcd", defaultStrings.get(0).get("value"));
+
+        // Passing min_length=1 overrides the default and returns both strings.
+        Map<String, Object> minOneData = okData(
+                endpoint.handler().handle(Map.of("min_length", "1"), Map.of()));
+        List<Map<String, Object>> minOneStrings = (List<Map<String, Object>>) minOneData.get("strings");
+        assertEquals(Integer.valueOf(2), minOneData.get("count"));
+        assertEquals(Integer.valueOf(2), minOneData.get("total"));
+        assertEquals(2, minOneStrings.size());
+        assertEquals("x", minOneStrings.get(0).get("value"));
+        assertEquals("abcd", minOneStrings.get(1).get("value"));
+    }
+
     private static Program programWithDefinedData(List<Data> items) {
         Program program = mock(Program.class);
         Listing ghidraListing = mock(Listing.class);
+        when(program.getListing()).thenReturn(ghidraListing);
+        when(ghidraListing.getDefinedData(true)).thenAnswer(inv -> dataIterator(items));
+        return program;
+    }
+
+    private static DataIterator dataIterator(List<Data> items) {
         DataIterator it = mock(DataIterator.class);
         Iterator<Data> inner = items.iterator();
         when(it.hasNext()).thenAnswer(inv -> inner.hasNext());
         when(it.next()).thenAnswer(inv -> inner.next());
-        when(program.getListing()).thenReturn(ghidraListing);
-        when(ghidraListing.getDefinedData(true)).thenReturn(it);
-        return program;
+        return it;
     }
 
     private static Data mockData(String addressHex, String typeName, Object value) {
