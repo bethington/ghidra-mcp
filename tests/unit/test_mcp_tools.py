@@ -366,18 +366,19 @@ class TestToolsListCapturesSession(unittest.TestCase):
     """
 
     @staticmethod
-    def _run_list_tools(session):
-        import bridge_mcp_ghidra as bridge
-        from mcp.server.lowlevel import server as lowlevel
+    async def _list_tools_request(session):
+        """Run tools/list as the low-level server would for ``session``."""
+        from mcp import types
 
-        async def scenario():
-            token = lowlevel.request_ctx.set(SimpleNamespace(session=session))
-            try:
-                return await bridge.mcp.list_tools()
-            finally:
-                lowlevel.request_ctx.reset(token)
+        from bridge_mcp_ghidra.server import lowlevel
 
-        return asyncio.run(scenario())
+        entry = lowlevel.get_request_handler("tools/list")
+        result = await entry.handler(SimpleNamespace(session=session), types.PaginatedRequestParams())
+        return result.tools
+
+    @classmethod
+    def _run_list_tools(cls, session):
+        return asyncio.run(cls._list_tools_request(session))
 
     def test_tools_list_registers_notification_target(self):
         import bridge_mcp_ghidra as bridge
@@ -401,16 +402,11 @@ class TestToolsListCapturesSession(unittest.TestCase):
     def test_late_registration_notifies_a_client_that_only_listed_tools(self):
         """The end-to-end shape of the bug: list tools, then register late."""
         import bridge_mcp_ghidra as bridge
-        from mcp.server.lowlevel import server as lowlevel
 
         session = StubSession()
 
         async def scenario():
-            token = lowlevel.request_ctx.set(SimpleNamespace(session=session))
-            try:
-                await bridge.mcp.list_tools()
-            finally:
-                lowlevel.request_ctx.reset(token)
+            await self._list_tools_request(session)
             # Ghidra arrives later; the retry thread notifies from a worker.
             await asyncio.get_running_loop().run_in_executor(
                 None, bridge.state.notify_tools_changed_from_worker
@@ -442,26 +438,21 @@ class TestToolsListCapturesSession(unittest.TestCase):
             bridge.state._resource_interest.update(old_targets)
 
     def test_lowlevel_handler_uses_the_capturing_wrapper(self):
-        """Patching only FastMCP.list_tools would miss the real request path."""
+        """Patching only MCPServer.list_tools would miss the real request path."""
         import bridge_mcp_ghidra as bridge
-        import mcp.types as types
-        from mcp.server.lowlevel import server as lowlevel
+        from bridge_mcp_ghidra.server import _handle_list_tools, lowlevel
 
+        self.assertIs(lowlevel.get_request_handler("tools/list").handler, _handle_list_tools)
         session = StubSession()
-        handler = bridge.mcp._mcp_server.request_handlers[types.ListToolsRequest]
 
         async def scenario():
-            token = lowlevel.request_ctx.set(SimpleNamespace(session=session))
-            try:
-                return await handler(types.ListToolsRequest(method="tools/list"))
-            finally:
-                lowlevel.request_ctx.reset(token)
+            return SimpleNamespace(tools=await self._list_tools_request(session))
 
         old_targets = dict(bridge.state._resource_interest)
         try:
             bridge.state._resource_interest.clear()
             result = asyncio.run(scenario())
-            self.assertTrue(result.root.tools)
+            self.assertTrue(result.tools)
             # Read the registry directly: iter_resource_interest() prunes entries
             # whose loop has closed, and asyncio.run() above closed this one.
             self.assertEqual(len(bridge.state._resource_interest), 1)
@@ -580,16 +571,16 @@ class TestToolAccessAnnotations(unittest.TestCase):
         from bridge_mcp_ghidra.registry import _tool_annotations
 
         ro = _tool_annotations({"read_only": True, "destructive": False})
-        self.assertTrue(ro.readOnlyHint)
-        self.assertFalse(ro.destructiveHint)
+        self.assertTrue(ro.read_only_hint)
+        self.assertFalse(ro.destructive_hint)
 
         write = _tool_annotations({"read_only": False, "destructive": False})
-        self.assertFalse(write.readOnlyHint)
-        self.assertFalse(write.destructiveHint)
+        self.assertFalse(write.read_only_hint)
+        self.assertFalse(write.destructive_hint)
 
         destructive = _tool_annotations({"read_only": False, "destructive": True})
-        self.assertFalse(destructive.readOnlyHint)
-        self.assertTrue(destructive.destructiveHint)
+        self.assertFalse(destructive.read_only_hint)
+        self.assertTrue(destructive.destructive_hint)
 
     def test_unclassified_tool_gets_no_annotations(self):
         """Guessing read-only from the HTTP method is what this avoids: several
@@ -619,7 +610,7 @@ class TestToolAccessAnnotations(unittest.TestCase):
                 })
             )
             tool = mcp._tool_manager._tools[name]
-            self.assertTrue(tool.annotations.readOnlyHint)
+            self.assertTrue(tool.annotations.read_only_hint)
         finally:
             mcp._tool_manager._tools.pop(name, None)
             if name in state._dynamic_tool_names:
@@ -705,8 +696,8 @@ class TestFailureDetection(unittest.TestCase):
         body = '{"status": "success"}'
         self.assertEqual(raise_on_failure(body), body)
 
-    def test_dynamic_tool_call_raises_so_fastmcp_sets_is_error(self):
-        from mcp.server.fastmcp.exceptions import ToolError
+    def test_dynamic_tool_call_raises_so_mcpserver_sets_is_error(self):
+        from mcp.server.mcpserver.exceptions import ToolError
 
         from bridge_mcp_ghidra import dispatch, state
         from bridge_mcp_ghidra.registry import _register_tool_def
@@ -727,7 +718,7 @@ class TestFailureDetection(unittest.TestCase):
                 dispatch, "dispatch_get", return_value='{"error": "No function at 0xdead"}'
             ):
                 with self.assertRaises(ToolError) as caught:
-                    asyncio.run(mcp._tool_manager.call_tool(name, {}))
+                    asyncio.run(mcp._tool_manager.call_tool(name, {}, None))
             self.assertIn("No function at 0xdead", str(caught.exception))
         finally:
             mcp._tool_manager._tools.pop(name, None)
@@ -752,7 +743,7 @@ class TestFailureDetection(unittest.TestCase):
                 "destructive": False,
             })
             with mock.patch.object(dispatch, "dispatch_get", return_value=body):
-                self.assertEqual(asyncio.run(mcp._tool_manager.call_tool(name, {})), body)
+                self.assertEqual(asyncio.run(mcp._tool_manager.call_tool(name, {}, None)), body)
         finally:
             mcp._tool_manager._tools.pop(name, None)
             if name in state._dynamic_tool_names:
@@ -772,15 +763,17 @@ class TestToolListPagination(unittest.TestCase):
         from bridge_mcp_ghidra.server import mcp
 
         self._types = types
-        self._saved = mcp._mcp_server.request_handlers.get(types.ListToolsRequest)
+        self._saved = mcp._lowlevel_server.get_request_handler("tools/list")
         self._registered = []
 
     def tearDown(self):
         from bridge_mcp_ghidra import state
         from bridge_mcp_ghidra.server import mcp
 
-        if self._saved is not None:
-            mcp._mcp_server.request_handlers[self._types.ListToolsRequest] = self._saved
+        from bridge_mcp_ghidra.server import disable_tool_pagination
+
+        disable_tool_pagination()
+        self.assertIs(mcp._lowlevel_server.get_request_handler("tools/list"), self._saved)
         for name in self._registered:
             mcp._tool_manager._tools.pop(name, None)
             if name in state._dynamic_tool_names:
@@ -805,16 +798,14 @@ class TestToolListPagination(unittest.TestCase):
     def _list(self, cursor=None):
         from bridge_mcp_ghidra.server import mcp
 
-        types = self._types
-        handler = mcp._mcp_server.request_handlers[types.ListToolsRequest]
-        params = types.PaginatedRequestParams(cursor=cursor) if cursor else None
-        request = types.ListToolsRequest(method="tools/list", params=params)
-        return asyncio.run(handler(request)).root
+        handler = mcp._lowlevel_server.get_request_handler("tools/list").handler
+        params = self._types.PaginatedRequestParams(cursor=cursor)
+        return asyncio.run(handler(SimpleNamespace(session=StubSession()), params))
 
     def test_default_is_a_single_unpaginated_page(self):
         self._add_tools(6)
         result = self._list()
-        self.assertIsNone(result.nextCursor)
+        self.assertIsNone(result.next_cursor)
         names = [t.name for t in result.tools]
         self.assertEqual(len([n for n in names if n.startswith("pagination_probe_")]), 6)
 
@@ -827,7 +818,7 @@ class TestToolListPagination(unittest.TestCase):
         while True:
             result = self._list(cursor)
             seen.extend(t.name for t in result.tools)
-            cursor = result.nextCursor
+            cursor = result.next_cursor
             pages += 1
             self.assertLess(pages, 20, "pagination did not terminate")
             if not cursor:
@@ -845,9 +836,9 @@ class TestToolListPagination(unittest.TestCase):
         self._add_tools(8)
         enable_tool_pagination(3)
         first = self._list()
-        self.assertEqual(first.nextCursor, first.tools[-1].name)
-        after = self._list(first.nextCursor)
-        self.assertTrue(all(t.name > first.nextCursor for t in after.tools))
+        self.assertEqual(first.next_cursor, first.tools[-1].name)
+        after = self._list(first.next_cursor)
+        self.assertTrue(all(t.name > first.next_cursor for t in after.tools))
 
     def test_stale_cursor_continues_instead_of_failing(self):
         from bridge_mcp_ghidra.server import enable_tool_pagination
@@ -870,13 +861,11 @@ class TestProgressHeartbeat(unittest.TestCase):
         sent = []
 
         class Session:
-            async def send_progress_notification(self, **kwargs):
-                sent.append(kwargs)
+            async def report_progress(self, progress, total=None, message=None):
+                sent.append({"progress": progress, "total": total, "message": message})
 
-        meta = SimpleNamespace(progressToken=progress_token) if progress_token else None
-        request_context = SimpleNamespace(
-            meta=meta, session=Session(), request_id="req-7"
-        )
+        params = {"_meta": {"progressToken": progress_token}} if progress_token else {}
+        request_context = SimpleNamespace(params=params, session=Session(), request_id="req-7")
         return SimpleNamespace(request_context=request_context), sent
 
     def test_no_heartbeat_without_a_context(self):
@@ -920,10 +909,9 @@ class TestProgressHeartbeat(unittest.TestCase):
             self.assertEqual(result, '{"ok": 1}')
             self.assertGreaterEqual(len(sent), 2)
             first = sent[0]
-            self.assertEqual(first["progress_token"], "tok-1")
-            # Without related_request_id the transport routes the notification to
-            # the standalone GET stream, where a POST-only client never sees it.
-            self.assertEqual(first["related_request_id"], "req-7")
+            # report_progress() is request-scoped in mcp 2.x: the SDK supplies the
+            # caller's progressToken and routes it onto this call's own stream.
+            self.assertIn(name, first["message"])
             # No total: nothing the server returns could produce a fraction.
             self.assertIsNone(first.get("total"))
             self.assertLess(sent[0]["progress"], sent[-1]["progress"])
@@ -1022,7 +1010,7 @@ class TestStaticToolsAreAllClassified(unittest.TestCase):
             tool = mcp._tool_manager._tools.get(name)
             if tool is None:
                 continue  # not registered in this process (debugger proxies are off by default)
-            if tool.annotations is None or tool.annotations.readOnlyHint is None:
+            if tool.annotations is None or tool.annotations.read_only_hint is None:
                 missing.append(name)
         self.assertEqual(missing, [])
 

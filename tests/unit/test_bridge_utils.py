@@ -1583,7 +1583,7 @@ class TestParamAliases(unittest.TestCase):
     ``@Param(aliases = {...})`` names spellings the Ghidra plugin genuinely
     serves. Until 7.0.0 ``ParamDescriptor.toJson`` never emitted them, so
     ``/mcp/schema`` understated the contract; and even with the schema fixed the
-    bridge would have dropped an alias argument on the floor, because FastMCP
+    bridge would have dropped an alias argument on the floor, because MCPServer
     validates against the built signature with a pydantic model that ignores
     extras. Both halves are pinned here.
     """
@@ -1630,7 +1630,7 @@ class TestParamAliases(unittest.TestCase):
             },
         )
         sig = inspect.signature(fn)
-        # Without these, FastMCP's arg model silently discards the argument.
+        # Without these, MCPServer's arg model silently discards the argument.
         self.assertIn("function", sig.parameters)
         self.assertIn("address", sig.parameters)
         self.assertIsNone(sig.parameters["address"].default)
@@ -2216,7 +2216,7 @@ def _bridge_in_subprocess(env_overrides: dict) -> dict:
         "tools = b.mcp._tool_manager._tools\n"
         "dbg = sorted(n for n in b.DEBUGGER_TOOL_NAMES if n in tools)\n"
         "unannotated = sorted(n for n in dbg if tools[n].annotations is None\n"
-        "                     or tools[n].annotations.readOnlyHint is None)\n"
+        "                     or tools[n].annotations.read_only_hint is None)\n"
         "print(json.dumps({'active': b._DEBUGGER_ACTIVE, 'registered': dbg,\n"
         "  'in_static': sorted(b.DEBUGGER_TOOL_NAMES & b.STATIC_TOOL_NAMES),\n"
         "  'url': b.DEBUGGER_URL, 'unannotated': unannotated}))\n"
