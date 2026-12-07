@@ -17,7 +17,18 @@ from dataclasses import dataclass, field
 from functools import partial
 from contextlib import contextmanager
 
+from mcp.server.connection import Connection
+from mcp.server.subscriptions import InMemorySubscriptionBus, ResourcesListChanged, ResourceUpdated, ToolsListChanged
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
+
 from .config import CORE_GROUPS, MAX_CONCURRENT_GHIDRA_REQUESTS, logger, parse_bool
+
+# The 2026-07-28 `subscriptions/listen` fan-out. MCPServer serves listen streams
+# from this bus (server.py passes it in), and anything that changes tools or
+# resources publishes here as well as to handshake-era clients, which still get
+# plain notifications. Kept in this module so worker threads can publish without
+# importing the server.
+subscription_bus = InMemorySubscriptionBus()
 
 # --------------------------------------------------------------------------
 # Connection state
@@ -121,7 +132,7 @@ _request_cancel_handle: contextvars.ContextVar[RequestCancelHandle | None] = con
 # once at a time even though normal HTTP requests may proceed concurrently.
 _reconnect_lock = threading.RLock()
 
-# Dynamic tool registration reaches into FastMCP internals and mutates shared
+# Dynamic tool registration reaches into MCPServer internals and mutates shared
 # name/group state. Keep those mutations serialized even though normal Ghidra
 # requests are concurrent.
 _tool_registry_lock = threading.RLock()
@@ -253,10 +264,92 @@ def _capture_request_connection_snapshot() -> ConnectionSnapshot:
         return get_connection_snapshot()
 
 
-def remember_tools_changed_session(session) -> None:
-    """Remember one MCP session that can receive tools/list_changed.
+# --------------------------------------------------------------------------
+# Who to notify
+# --------------------------------------------------------------------------
+#
+# mcp 2.x builds a new ServerSession for every request, so the session object a
+# tool sees is gone once its request ends; keying the registry below on it (as
+# under 1.x, where one ServerSession lived for the whole connection) would drop
+# every client the moment its tools/list returned. The per-client object that
+# lives as long as the client is the session's Connection, which carries the
+# connection-scoped send_* methods. ServerSession keeps it private
+# (`_connection`); notification_target() is the one place that reads it, and
+# tests/unit/test_mcp_sdk_contract.py pins that it still exists.
+#
+# A 2026-07-28 client has no connection to hold: each request brings its own
+# envelope and its Connection dies with it. Those clients receive changes on
+# `subscriptions/listen` streams, which publish_event() reaches through the bus.
 
-    Must be called from the session's own event loop — the loop is captured
+_server_loop: asyncio.AbstractEventLoop | None = None
+
+
+def remember_server_loop() -> None:
+    """Record the event loop serving MCP requests (for publishes from threads)."""
+    global _server_loop
+    try:
+        _server_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+
+
+def notification_target(session):
+    """The long-lived object to notify for ``session``'s client, or None.
+
+    None for a 2026-07-28 request, whose client is reached through the
+    subscription bus instead. A session without a connection (a test double)
+    is its own target: it offers the same ``send_*`` methods.
+    """
+    if session is None:
+        return None
+    if getattr(session, "protocol_version", None) in MODERN_PROTOCOL_VERSIONS:
+        return None
+    conn = getattr(session, "_connection", None)
+    return conn if is_connection(conn) else session
+
+
+def is_connection(target) -> bool:
+    """True for the SDK's per-client ``Connection`` (sent to with ``notify``).
+
+    Checked by type, not by ``hasattr(target, "notify")``: a mock session
+    answers every attribute, and treating one as a Connection would await a
+    non-coroutine and silently drop the client.
+    """
+    return isinstance(target, Connection)
+
+
+async def publish_event(event) -> None:
+    """Publish a subscription event from the server loop (2026-07-28 clients)."""
+    try:
+        await subscription_bus.publish(event)
+    except Exception as e:  # a listener problem must never fail the caller
+        logger.debug("Subscription publish failed: %s", e)
+
+
+def publish_event_from_worker(event) -> bool:
+    """Publish a subscription event from any thread; False if no loop is known."""
+    loop = _server_loop
+    if loop is None:
+        return False
+    return schedule_on_session_loop(loop, publish_event(event))
+
+
+def tools_list_changed_event():
+    return ToolsListChanged()
+
+
+def resource_updated_event(uri: str):
+    return ResourceUpdated(uri=str(uri))
+
+
+def resources_list_changed_event():
+    return ResourcesListChanged()
+
+
+def remember_tools_changed_session(session) -> None:
+    """Remember one MCP client that can receive tools/list_changed.
+
+    Must be called from the client's own event loop — the loop is captured
     here so a worker thread can later dispatch the notification back onto it.
 
     Registration used to happen ONLY inside connect_instance/load_tool_group/
@@ -276,7 +369,7 @@ def remember_tools_changed_session(session) -> None:
 
 
 def remember_tools_changed_context(ctx) -> None:
-    """Remember the MCP session behind a FastMCP Context, if it has one."""
+    """Remember the MCP client behind an MCPServer Context, if it has one."""
     if ctx is None or getattr(ctx, "_request_context", None) is None:
         return
     remember_tools_changed_session(ctx.request_context.session)
@@ -290,9 +383,10 @@ def notify_tools_changed_from_worker() -> None:
     list that only noticed a *closed loop*, so a dropped session stayed in it
     (and stayed alive) until the process exited.
     """
-    for loop, session, _entry in iter_resource_interest(require_tools_changed=True):
-        if not schedule_on_session_loop(loop, session.send_tool_list_changed()):
-            drop_resource_interest(session)
+    for loop, target, _entry in iter_resource_interest(require_tools_changed=True):
+        if not schedule_on_session_loop(loop, target.send_tool_list_changed()):
+            drop_resource_interest(target)
+    publish_event_from_worker(tools_list_changed_event())
 
 
 # --------------------------------------------------------------------------
@@ -343,7 +437,13 @@ def remember_resource_interest(
     read: bool = False,
     tools_changed: bool = False,
 ) -> None:
-    """Record that ``session`` cares about ``uri`` (subscribe and/or read)."""
+    """Record that ``session``'s client cares about ``uri`` (subscribe and/or read).
+
+    Keyed on :func:`notification_target`, so every request from one client
+    lands on one entry. A 2026-07-28 request records nothing: its client is
+    reached through the subscription bus and filters URIs itself.
+    """
+    session = notification_target(session)
     if session is None:
         return
     try:
@@ -382,6 +482,7 @@ def remember_resource_interest(
 
 def forget_resource_subscription(session, uri: str) -> None:
     """Drop a single subscription; read interest is kept (cache may still hold it)."""
+    session = notification_target(session)
     if session is None:
         return
     with _resource_interest_lock:
@@ -431,7 +532,8 @@ def iter_resource_interest(
 
 
 def known_resource_uris(session=None) -> set[str]:
-    """URIs this session (or every session) has read or subscribed to."""
+    """URIs this session's client (or every client) has read or subscribed to."""
+    session = notification_target(session)
     with _resource_interest_lock:
         if session is not None:
             entry = _resource_interest.get(id(session))
@@ -459,6 +561,7 @@ def schedule_on_session_loop(loop: asyncio.AbstractEventLoop, coro) -> bool:
     which fire-and-forgets and only notices ``loop.is_closed()``.
     """
     if loop.is_closed():
+        coro.close()  # never scheduled: close it rather than leak an un-awaited coroutine
         return False
     try:
         running = asyncio.get_running_loop()
@@ -475,6 +578,11 @@ def schedule_on_session_loop(loop: asyncio.AbstractEventLoop, coro) -> bool:
         return True
     try:
         future = asyncio.run_coroutine_threadsafe(coro, loop)
+    except RuntimeError as e:  # the loop closed after the check above
+        coro.close()
+        logger.debug("Resource notification on session loop failed: %s", e)
+        return False
+    try:
         future.result(timeout=_RESOURCE_NOTIFY_TIMEOUT_SECONDS)
         return True
     except Exception as e:
@@ -483,7 +591,8 @@ def schedule_on_session_loop(loop: asyncio.AbstractEventLoop, coro) -> bool:
 
 
 def drop_resource_interest(session) -> None:
-    """Forget a session entirely (used after a failed send)."""
+    """Forget a client entirely (used after a failed send)."""
+    session = notification_target(session)
     if session is None:
         return
     _drop_resource_interest(id(session))

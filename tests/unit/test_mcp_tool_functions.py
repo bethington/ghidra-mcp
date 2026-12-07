@@ -574,7 +574,7 @@ class TestProgramRequired(unittest.TestCase):
 class TestParamDescriptionsReachSchema(unittest.TestCase):
     """@Param descriptions from /mcp/schema must survive into inputSchema.
 
-    FastMCP derives inputSchema from the generated signature via pydantic, so a
+    MCPServer derives inputSchema from the generated signature via pydantic, so a
     bare annotation silently drops the text the server already publishes and the
     model sees an undocumented parameter.
     """
@@ -655,7 +655,7 @@ class TestParamDescriptionsReachSchema(unittest.TestCase):
 
     def test_description_reaches_registered_tool_json_schema(self):
         """End-to-end: a signature-level description must survive into the
-        inputSchema FastMCP actually publishes to a client, not just the
+        inputSchema MCPServer actually publishes to a client, not just the
         intermediate `Annotated[...]` metadata `_described()` inspects above.
         """
         import bridge_mcp_ghidra as bridge

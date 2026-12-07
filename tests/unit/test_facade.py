@@ -1,6 +1,7 @@
 """PR527 merge coverage against the live CLI, registry, and schema parser."""
 
 import asyncio
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -12,13 +13,13 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from bridge_mcp_ghidra import cli, facade, registry, schema, state, static_tools
-from bridge_mcp_ghidra.server import mcp
+from bridge_mcp_ghidra.server import mcp, transport_options
 
 
 @pytest.fixture(autouse=True)
 def restore_bridge(monkeypatch):
     tools = dict(mcp._tool_manager._tools)
-    settings = mcp.settings.model_copy(deep=True)
+    options = dataclasses.replace(transport_options)
     for name, value in {
         "_expose_mode": "full", "_lazy_mode": True, "_default_groups": {"function"},
         "_full_schema": [], "_dynamic_tool_names": [], "_loaded_groups": set(),
@@ -33,7 +34,8 @@ def restore_bridge(monkeypatch):
     finally:
         mcp._tool_manager._tools.clear()
         mcp._tool_manager._tools.update(tools)
-        mcp.settings = settings
+        for field in dataclasses.fields(options):
+            setattr(transport_options, field.name, getattr(options, field.name))
 
 
 @pytest.fixture
@@ -84,7 +86,7 @@ def test_cli_default_full_and_dev_flags_are_independent(monkeypatch, catalog):
     assert state._lazy_mode is False
     assert state._default_groups == {"function", "datatype"}
     assert {"read_function", "list_types"} <= set(mcp._tool_manager._tools)
-    assert mcp.settings.json_response and mcp.settings.stateless_http
+    assert transport_options.json_response and transport_options.stateless_http
     cli.uvicorn.run.assert_called_once()
 
 
