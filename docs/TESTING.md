@@ -10,6 +10,10 @@ This project has two different testing surfaces:
 The live tests are intentionally opt-in because they can add or reset
 `Benchmark.dll` and `BenchmarkDebug.exe` in the current Ghidra project.
 
+This page describes the tiers and how to run them. To find which tests a
+particular change needs, and why each guard exists, use
+[TESTING_MATRIX.md](TESTING_MATRIX.md).
+
 ## Test Tiers
 
 Four tiers, cheapest first. Gradle is the default backend for local Java runs;

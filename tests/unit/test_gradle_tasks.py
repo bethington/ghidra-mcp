@@ -162,6 +162,7 @@ _DOCS_WITH_GRADLE_COMMANDS = [
     "CONTRIBUTING.md",
     "README.md",
     "docs/TESTING.md",
+    "docs/TESTING_MATRIX.md",
     "docs/releases/RELEASE_CHECKLIST.md",
     ".github/PULL_REQUEST_TEMPLATE.md",
 ]

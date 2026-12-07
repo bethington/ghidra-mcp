@@ -158,10 +158,11 @@ PINNED: list[tuple[str, str, int, str]] = [
         TOTAL,
         "whole catalog",
     ),
-    ("CLAUDE.md", r"— (\d+) endpoints are on both", SHARED, "both servers"),
-    ("CLAUDE.md", r"endpoints are on both, (\d+) are GUI-only", GUI_ONLY, "GUI-only"),
+    # ---- docs/TESTING_MATRIX.md (the change-to-tests table, moved out of CLAUDE.md) --
+    ("docs/TESTING_MATRIX.md", r"— (\d+) endpoints are on both", SHARED, "both servers"),
+    ("docs/TESTING_MATRIX.md", r"endpoints are on both, (\d+) are GUI-only", GUI_ONLY, "GUI-only"),
     (
-        "CLAUDE.md",
+        "docs/TESTING_MATRIX.md",
         r"and (\d+) are headless-only \(`HeadlessManagementService`",
         HEADLESS_ONLY,
         "headless-only",
@@ -257,6 +258,8 @@ PRESENT_TENSE_SURFACES = [
     "CLAUDE.md",
     "AGENTS.md",
     "CONTRIBUTING.md",
+    "CODING_STANDARDS.md",
+    "docs/TESTING_MATRIX.md",
     "ROADMAP.md",
     "src/main/resources/extension.properties",
     "src/main/resources/META-INF/MANIFEST.MF",
@@ -289,7 +292,8 @@ NON_CATALOG_COUNTS: list[tuple[str, int, str]] = [
     ("CLAUDE.md", 5, "REST endpoints on the optional external re-kb archive service"),
     ("CLAUDE.md", 22, "debugger proxy tools in the bridge, not catalog endpoints"),
     ("ROADMAP.md", 272, "the pre-consolidation surface; a statement about the past"),
-    ("CLAUDE.md", 27, "tools a since-fixed category drift understated; a statement about the past"),
+    ("docs/TESTING_MATRIX.md", 22, "debugger proxy tools in the bridge, not catalog endpoints"),
+    ("docs/TESTING_MATRIX.md", 27, "tools a since-fixed category drift understated; a statement about the past"),
 ]
 
 _COUNT_NEAR_NOUN = re.compile(
