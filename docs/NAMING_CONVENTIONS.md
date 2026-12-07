@@ -13,6 +13,7 @@ All primary markdown files in the root directory use **UPPERCASE** for visibilit
 ```text
 README.md                    — Main project overview and getting started
 CHANGELOG.md                 — Version history and release notes
+CODING_STANDARDS.md          — Coding rules, each with its reason and enforcement
 CONTRIBUTING.md              — Contribution guidelines and development setup
 LICENSE                      — Project license (no extension)
 START_HERE.md                — Quick start guide for new users
@@ -32,6 +33,7 @@ Organized reference documentation also uses **UPPERCASE**:
 
 ```text
 docs/TESTING.md                  — Test tiers and what each one needs
+docs/TESTING_MATRIX.md           — Which tests each change needs, and why
 docs/HUNGARIAN_NOTATION.md       — Struct-field prefix reference
 docs/NAMING_CONVENTIONS.md       — This file
 docs/PROJECT_STRUCTURE.md        — Repository layout

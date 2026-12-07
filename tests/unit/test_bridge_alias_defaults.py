@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from mcp.server.fastmcp.tools.base import Tool
+from mcp.server.mcpserver.tools.base import Tool
 
 from bridge_mcp_ghidra.registry import _build_tool_function
 from bridge_mcp_ghidra.schema import _parse_schema
@@ -31,7 +31,7 @@ def schema_tool(path):
 def test_call_context_alias_and_default(arguments, expected):
     tool = schema_tool("/get_functions")
     with patch("bridge_mcp_ghidra.dispatch.dispatch_get", return_value='{"ok":true}') as get:
-        asyncio.run(tool.run({"function": "main", **arguments}))
+        asyncio.run(tool.run({"function": "main", **arguments}, None))
     params = get.call_args.kwargs["params"]
     assert params["call_context_lines"] == expected
     assert "call_context_window" not in params
@@ -48,7 +48,7 @@ def test_nonempty_array_default_does_not_mask_alias():
     tool = Tool.from_function(handler, name="array_alias_test", structured_output=False)
     value = [{"ordinal": 0, "name": "arg"}]
     with patch("bridge_mcp_ghidra.dispatch.dispatch_post", return_value='{"ok":true}') as post:
-        asyncio.run(tool.run({"entries": value}))
+        asyncio.run(tool.run({"entries": value}, None))
     assert post.call_args.kwargs["data"]["items"] == value
 
 
@@ -63,6 +63,6 @@ def test_documentation_parameters_alias_reaches_http_body():
         "tag_comments": {},
     }
     with patch("bridge_mcp_ghidra.dispatch.dispatch_post", return_value='{"ok":true}') as post:
-        asyncio.run(tool.run(arguments))
+        asyncio.run(tool.run(arguments, None))
     assert post.call_args.kwargs["data"]["params"] == value
     assert "parameters" not in post.call_args.kwargs["data"]
