@@ -20,6 +20,10 @@ from .config import AUTH_TOKEN, logger
 from .server import mcp
 from .static_tools import _auto_connect, _start_auto_connect_retry
 
+# The SDK's own default for an HTTP transport (1.x read it from FastMCP.settings;
+# 2.x has no settings object for it). --mcp-port overrides it.
+DEFAULT_MCP_PORT = 8000
+
 # Largest body we will buffer while sniffing a session-less POST for the
 # `initialize` handshake. A real initialize is a few hundred bytes; anything
 # past this is either abuse or a client that lost its session id, and both get
@@ -199,6 +203,8 @@ class _BearerAuthMiddleware:
                 await send({"type": "http.response.body", "body": body})
                 return
         await self.app(scope, receive, send)
+
+
 async def _send_json_rpc_error(send, status: int, message: str) -> None:
     """Reply with the same JSON-RPC error envelope the SDK's transport uses."""
     body = json.dumps(
@@ -248,10 +254,12 @@ async def _drop_session(session_id: str) -> None:
     ``StreamableHTTPSessionManager`` registers the new transport *before* the
     transport validates the request, so a handshake refused for a bad ``Accept``
     header, an unsupported ``MCP-Protocol-Version`` or unparseable JSON leaves a
-    live session behind. The SDK's own reaper (``session_idle_timeout``) is
-    never enabled by FastMCP, so nothing else collects them.
+    live session behind. mcp 2.x discards a refused opening session itself and
+    reaps idle ones (``session_idle_timeout``), so this is now a backstop: it
+    pops nothing when the SDK got there first, and keeps a refusal here from
+    depending on the SDK's timing.
     """
-    manager = getattr(mcp, "_session_manager", None)
+    manager = getattr(server.lowlevel, "_session_manager", None)
     instances = getattr(manager, "_server_instances", None)
     if not isinstance(instances, dict):
         logger.warning(
@@ -452,11 +460,20 @@ def _build_http_app(transport: str, bind_host: str):
     outermost, so it claims real preflights before ``TransportEdgeGuard``
     sees them.
     """
-    app = mcp.sse_app() if transport == "sse" else mcp.streamable_http_app()
+    options = server.transport_options
+    if transport == "sse":
+        app = mcp.sse_app(host=bind_host, transport_security=options.transport_security)
+    else:
+        app = mcp.streamable_http_app(
+            host=bind_host,
+            json_response=options.json_response,
+            stateless_http=options.stateless_http,
+            transport_security=options.transport_security,
+        )
     # The SSE transport carries its session in a query parameter and has no
     # `mcp-session-id` header; stateless streamable-HTTP has no session at
     # all. Neither can be guarded by header presence.
-    guard_sessions = transport == "streamable-http" and not mcp.settings.stateless_http
+    guard_sessions = transport == "streamable-http" and not options.stateless_http
     app.add_middleware(TransportEdgeGuard, guard_sessions=guard_sessions)
     # Sits outside TransportEdgeGuard so an unauthenticated request never
     # reaches the session manager, and inside CORS so a browser still gets its
@@ -608,14 +625,11 @@ def main():
         logger.info("No Ghidra tools registered at startup; retrying in the background")
         _start_auto_connect_retry(project=project)
 
-    mcp.settings.log_level = "INFO"
-    mcp.settings.host = args.mcp_host
-    if args.mcp_port:
-        mcp.settings.port = args.mcp_port
     # Both are read when the transport app is constructed, so they have to be
-    # installed before _build_http_app() runs.
-    mcp.settings.json_response = args.json_response
-    mcp.settings.stateless_http = args.stateless_http
+    # installed before _build_http_app() runs. stateless_http is also read by
+    # capability advertisement and resources/subscribe.
+    server.transport_options.json_response = args.json_response
+    server.transport_options.stateless_http = args.stateless_http
     if (args.json_response or args.stateless_http) and args.transport != "streamable-http":
         logger.warning(
             "--json-response/--stateless-http only affect streamable-http; ignored for %s",
@@ -678,7 +692,9 @@ def main():
                 "GHIDRA_MCP_DISABLE_REBIND_PROTECTION=1 — any page in the "
                 "user's browser can drive this server."
             )
-            mcp.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+            server.transport_options.transport_security = TransportSecuritySettings(
+                enable_dns_rebinding_protection=False
+            )
         else:
             security = _transport_security(_host)
             logger.info(
@@ -689,12 +705,12 @@ def main():
                 _host,
                 security.allowed_hosts,
             )
-            mcp.settings.transport_security = security
+            server.transport_options.transport_security = security
     logger.info(f"Starting MCP bridge ({args.transport})")
     try:
         if args.transport in ("sse", "streamable-http"):
             host = args.mcp_host
-            port = args.mcp_port if args.mcp_port else mcp.settings.port
+            port = args.mcp_port if args.mcp_port else DEFAULT_MCP_PORT
             path = "/sse" if args.transport == "sse" else "/mcp"
             logger.info(f"MCP endpoint: http://{host}:{port}{path}")
             app = _build_http_app(args.transport, host)

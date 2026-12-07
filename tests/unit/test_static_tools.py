@@ -6,7 +6,7 @@ to anything -- list_instances, connect_instance, list_tool_groups,
 load_tool_group, unload_tool_group, check_tools, search_tools, import_file --
 so they are the highest-traffic Python in the repo. A coverage audit put
 static_tools.py at 42%: registration was tested (test_mcp_tools.py asserts the
-tools exist on the FastMCP server) but almost every tool *body* was not. The
+tools exist on the MCPServer server) but almost every tool *body* was not. The
 uncovered ranges were the whole of load_tool_group / unload_tool_group /
 check_tools / search_tools / import_file plus connect_instance's failure arms.
 This file closes that gap.
@@ -52,7 +52,7 @@ class _StubSession:
 
 
 def make_ctx():
-    """A minimal FastMCP Context double.
+    """A minimal MCPServer Context double.
 
     ``registry._notify_tools_changed`` only fires when ``ctx._request_context``
     is not None, so the double must set it; the AsyncMock lets tests assert the
@@ -71,7 +71,7 @@ def isolated_bridge():
     """Snapshot and restore every mutable bridge global the static tools touch.
 
     load_tool_group/unload_tool_group register and unregister *real* tools on
-    the module-level FastMCP singleton, and connect_instance rewrites the
+    the module-level MCPServer singleton, and connect_instance rewrites the
     connection state. Without a full save/restore these tests would leak into
     the rest of the unit suite (which asserts things like "lazy mode is off"
     and "the static tools are registered").
@@ -891,7 +891,7 @@ class TestAutoConnect(unittest.TestCase):
         with (
             patch.object(bridge.discovery, "discover_instances", return_value=instances),
             patch.object(bridge.transport, "uds_supported", return_value=True),
-            patch.object(bridge.registry, "_fetch_schema", return_value=[]) as fetch,
+            patch.object(bridge.registry, "_fetch_schema", return_value=[{"name": "demo_tool"}]) as fetch,
             patch.object(bridge.registry, "register_tools_from_schema", return_value=1),
         ):
             self.assertTrue(bridge._auto_connect(project="Chosen"))
@@ -936,7 +936,7 @@ class TestAutoConnect(unittest.TestCase):
             patch.object(bridge.discovery, "discover_instances", return_value=[]),
             patch.dict(os.environ, {"GHIDRA_MCP_URL": "http://127.0.0.1:9999"}),
             patch.object(bridge.transport, "tcp_request", return_value=('{"data":{"project":"Chosen"}}', 200)) as info,
-            patch.object(bridge.registry, "_fetch_schema", return_value=[]),
+            patch.object(bridge.registry, "_fetch_schema", return_value=[{"name": "demo_tool"}]),
             patch.object(bridge.registry, "register_tools_from_schema", return_value=1),
         ):
             self.assertTrue(bridge._auto_connect(project="Chosen"))
@@ -974,7 +974,7 @@ class TestAutoConnect(unittest.TestCase):
                     ("http://127.0.0.1:8090", {"project": "Chosen"}),
                 ],
             ),
-            patch.object(bridge.registry, "_fetch_schema", return_value=[]),
+            patch.object(bridge.registry, "_fetch_schema", return_value=[{"name": "demo_tool"}]),
             patch.object(bridge.registry, "register_tools_from_schema", return_value=1),
         ):
             os.environ.pop("GHIDRA_MCP_URL", None)
@@ -1011,7 +1011,7 @@ class TestAutoConnect(unittest.TestCase):
                 return_value=[("http://127.0.0.1:8090", {"project": "Chosen", "pid": 1, "project_path": "/a/Chosen"})],
             ),
             patch.object(bridge.transport, "uds_supported", return_value=True),
-            patch.object(bridge.registry, "_fetch_schema", return_value=[]),
+            patch.object(bridge.registry, "_fetch_schema", return_value=[{"name": "demo_tool"}]),
             patch.object(bridge.registry, "register_tools_from_schema", return_value=1),
         ):
             self.assertTrue(bridge._auto_connect(project="Chosen"))
@@ -1055,7 +1055,7 @@ class TestAutoConnect(unittest.TestCase):
         with (
             patch.object(bridge.discovery, "discover_instances", return_value=one),
             patch.object(bridge.transport, "uds_supported", return_value=True),
-            patch.object(bridge.registry, "_fetch_schema", return_value=[]),
+            patch.object(bridge.registry, "_fetch_schema", return_value=[{"name": "demo_tool"}]),
             patch.object(bridge.registry, "register_tools_from_schema", return_value=271) as fetch,
         ):
             bridge._auto_connect()
@@ -1124,7 +1124,7 @@ class TestAutoConnect(unittest.TestCase):
 
         with (
             patch.object(bridge.discovery, "discover_instances", return_value=[]),
-            patch.object(bridge.registry, "_fetch_schema", return_value=[]),
+            patch.object(bridge.registry, "_fetch_schema", return_value=[{"name": "demo_tool"}]),
             patch.object(bridge.registry, "register_tools_from_schema", return_value=12),
             patch.dict(os.environ, env, clear=True),
         ):

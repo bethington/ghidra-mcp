@@ -15,7 +15,7 @@ _TYPE_MAP = {
     "object": dict,
     "array": list,
     # Java Object bindings accept native JSON values. A str annotation makes
-    # FastMCP reject objects/arrays before the request can reach the server.
+    # MCPServer reject objects/arrays before the request can reach the server.
     "any": Any,
     "address": str,
 }

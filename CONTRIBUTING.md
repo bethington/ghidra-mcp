@@ -15,6 +15,8 @@ saying so.
 - **Documentation index**: [docs/README.md](docs/README.md)
 - **Tool inventory** (220 endpoints, generated): [tests/endpoints.json](tests/endpoints.json)
 - **Testing tiers in depth**: [docs/TESTING.md](docs/TESTING.md)
+- **Coding standards**: [CODING_STANDARDS.md](CODING_STANDARDS.md) — the rules review holds a change to
+- **Which tests a change needs, and why**: [docs/TESTING_MATRIX.md](docs/TESTING_MATRIX.md)
 - **Security reports**: [SECURITY.md](SECURITY.md) — do not file these as public issues
 
 If your team depends on Ghidra MCP in production or client work, please consider
@@ -109,7 +111,7 @@ uv: available
 MCP client spawn commands:
   ...                        (advisory; how your MCP client would spawn the bridge)
 Java: available on PATH
-Project version: 7.0.0
+Project version: 7.1.0
 Ghidra version from pom.xml: 12.2
 No Ghidra path configured; skipped Ghidra-specific preflight checks.
 ```
@@ -156,7 +158,7 @@ TOOLS_SETUP_BACKEND=gradle python -m tools.setup preflight --ghidra-path <dir>
 
 ```text
 > Task :verifyVersion
-Project version         : 7.0.0
+Project version         : 7.1.0
 Ghidra version (pom.xml): 12.2
 Ghidra install dir      : ...
 Ghidra version (install): 12.2
@@ -376,8 +378,9 @@ assuming you broke something.
 
 ## Which tests to run for your change
 
-`CLAUDE.md` carries a long change-to-test table used by maintainers, with the
-reasoning behind each row. The practical summary:
+[docs/TESTING_MATRIX.md](docs/TESTING_MATRIX.md) is the full change-to-test
+table used by maintainers, with the reasoning behind each row. The practical
+summary:
 
 | You changed | Run |
 | --- | --- |
@@ -496,6 +499,11 @@ listed in `MANAGEMENT_TOOL_NAMES` in `config.py`, from which
 `STATIC_TOOL_NAMES` is built.
 
 ## Code style
+
+[CODING_STANDARDS.md](CODING_STANDARDS.md) holds the rules a formatter cannot
+check — loud failures, one source of truth, guards that hold against an agent,
+ratchet baselines — each with the reason and what enforces it. Review treats a
+breach of a documented standard as a hard finding. The mechanics:
 
 - **Python**: PEP 8, type hints, line length 120 (`[tool.black]` in
   `pyproject.toml`). flake8 and black run advisory in CI; matching them is

@@ -68,7 +68,7 @@ def connected(fake_ghidra):
 
 @pytest.fixture
 def clean_registry():
-    """Restore FastMCP's tool table and the bridge's schema cache."""
+    """Restore MCPServer's tool table and the bridge's schema cache."""
     tools_before = dict(mcp._tool_manager._tools)
     dynamic_before = list(state._dynamic_tool_names)
     schema_before = list(state._full_schema)
