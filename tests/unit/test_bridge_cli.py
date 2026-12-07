@@ -6,6 +6,7 @@ tests drive main() with mcp.run and _auto_connect patched out, then assert
 the settings that would have governed the real server.
 """
 
+import dataclasses
 import sys
 import unittest
 from pathlib import Path
@@ -15,8 +16,14 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from bridge_mcp_ghidra import cli, state  # noqa: E402
-from bridge_mcp_ghidra.server import mcp  # noqa: E402
+from bridge_mcp_ghidra.server import mcp, transport_options  # noqa: E402
 from mcp.server.transport_security import TransportSecurityMiddleware  # noqa: E402
+
+
+def _restore_transport_options(saved):
+    """Put the shared ``server.transport_options`` back field by field (it is imported by reference)."""
+    for field in dataclasses.fields(saved):
+        setattr(transport_options, field.name, getattr(saved, field.name))
 
 
 class _CliHarness(unittest.TestCase):
@@ -25,16 +32,12 @@ class _CliHarness(unittest.TestCase):
     def setUp(self):
         self._saved_lazy = state._lazy_mode
         self._saved_groups = set(state._default_groups)
-        self._saved_security = getattr(mcp.settings, "transport_security", None)
-        self._saved_host = mcp.settings.host
-        self._saved_port = mcp.settings.port
+        self._saved_options = dataclasses.replace(transport_options)
 
     def tearDown(self):
         state._lazy_mode = self._saved_lazy
         state._default_groups = self._saved_groups
-        mcp.settings.transport_security = self._saved_security
-        mcp.settings.host = self._saved_host
-        mcp.settings.port = self._saved_port
+        _restore_transport_options(self._saved_options)
 
     def run_main(self, *argv, env=None, connected=True):
         """Invoke cli.main() with the given argv; returns the mocks.
@@ -168,7 +171,6 @@ class TestCliArguments(_CliHarness):
         _, kwargs = mocks["uvicorn_run"].call_args
         self.assertEqual(kwargs["host"], "127.0.0.1")
         self.assertEqual(kwargs["port"], 9905)
-        self.assertEqual(mcp.settings.port, 9905)
 
     def test_sse_transport_also_gets_cors_app(self):
         mocks = self.run_main("--transport", "sse", "--mcp-port", "9906")
@@ -184,13 +186,16 @@ class TestCliArguments(_CliHarness):
 class TestCliRebindProtection(_CliHarness):
     def test_loopback_host_leaves_security_untouched(self):
         sentinel = object()
-        mcp.settings.transport_security = sentinel
+        transport_options.transport_security = sentinel
         self.run_main("--mcp-host", "127.0.0.1")
-        self.assertIs(mcp.settings.transport_security, sentinel)
+        self.assertIs(transport_options.transport_security, sentinel)
 
     def test_loopback_default_security_rejects_unlisted_host(self):
+        """A loopback bind leaves the policy to the SDK; read what the app really enforces."""
         self.run_main("--mcp-host", "127.0.0.1")
-        guard = TransportSecurityMiddleware(mcp.settings.transport_security)
+        self.assertIsNone(transport_options.transport_security)
+        cli._build_http_app("streamable-http", "127.0.0.1")
+        guard = TransportSecurityMiddleware(mcp._lowlevel_server._session_manager.security_settings)
         self.assertTrue(guard._validate_host("localhost:8091"))
         self.assertFalse(guard._validate_host("host.containers.internal:8091"))
 
@@ -200,7 +205,7 @@ class TestCliRebindProtection(_CliHarness):
             "127.0.0.1",
             env={"GHIDRA_MCP_ALLOWED_HOSTS": "host.containers.internal"},
         )
-        sec = mcp.settings.transport_security
+        sec = transport_options.transport_security
         guard = TransportSecurityMiddleware(sec)
         self.assertTrue(sec.enable_dns_rebinding_protection)
         self.assertTrue(guard._validate_host("host.containers.internal:8091"))
@@ -209,7 +214,7 @@ class TestCliRebindProtection(_CliHarness):
 
     def test_specific_remote_host_enables_protection(self):
         self.run_main("--mcp-host", "192.168.1.50")
-        sec = mcp.settings.transport_security
+        sec = transport_options.transport_security
         self.assertTrue(sec.enable_dns_rebinding_protection)
         self.assertIn("192.168.1.50:*", sec.allowed_hosts)
         self.assertIn("localhost:*", sec.allowed_hosts)
@@ -219,7 +224,7 @@ class TestCliRebindProtection(_CliHarness):
         ON with the machine's real hostnames allowed (the old behavior of
         disabling protection entirely was the vulnerability)."""
         self.run_main("--mcp-host", "0.0.0.0")
-        sec = mcp.settings.transport_security
+        sec = transport_options.transport_security
         self.assertTrue(sec.enable_dns_rebinding_protection)
         self.assertIn("localhost:*", sec.allowed_hosts)
         self.assertIn("127.0.0.1:*", sec.allowed_hosts)
@@ -229,7 +234,7 @@ class TestCliRebindProtection(_CliHarness):
             "--mcp-host", "0.0.0.0",
             env={"GHIDRA_MCP_ALLOWED_HOSTS": "re-lab.internal, bench01"},
         )
-        sec = mcp.settings.transport_security
+        sec = transport_options.transport_security
         self.assertIn("re-lab.internal:*", sec.allowed_hosts)
         self.assertIn("bench01:*", sec.allowed_hosts)
 
@@ -238,7 +243,7 @@ class TestCliRebindProtection(_CliHarness):
             "--mcp-host", "0.0.0.0",
             env={"GHIDRA_MCP_DISABLE_REBIND_PROTECTION": "1"},
         )
-        sec = mcp.settings.transport_security
+        sec = transport_options.transport_security
         self.assertFalse(sec.enable_dns_rebinding_protection)
 
 
@@ -461,7 +466,7 @@ class TestSessionlessRequestsAreRefusedEarly(unittest.TestCase):
         cls.client.__exit__(None, None, None)
 
     def _instances(self):
-        return len(mcp._session_manager._server_instances)
+        return len(mcp._lowlevel_server._session_manager._server_instances)
 
     def test_sessionless_post_refused_without_creating_a_session(self):
         before = self._instances()
@@ -656,23 +661,23 @@ class TestSessionlessRequestsAreRefusedEarly(unittest.TestCase):
 class TestStatelessAndJsonResponseFlags(_CliHarness):
     def setUp(self):
         super().setUp()
-        self._saved_stateless = mcp.settings.stateless_http
-        self._saved_json = mcp.settings.json_response
+        self._saved_stateless = transport_options.stateless_http
+        self._saved_json = transport_options.json_response
 
     def tearDown(self):
-        mcp.settings.stateless_http = self._saved_stateless
-        mcp.settings.json_response = self._saved_json
+        transport_options.stateless_http = self._saved_stateless
+        transport_options.json_response = self._saved_json
         super().tearDown()
 
     def test_flags_default_off(self):
         self.run_main("--transport", "streamable-http")
-        self.assertFalse(mcp.settings.stateless_http)
-        self.assertFalse(mcp.settings.json_response)
+        self.assertFalse(transport_options.stateless_http)
+        self.assertFalse(transport_options.json_response)
 
     def test_flags_are_applied(self):
         self.run_main("--transport", "streamable-http", "--stateless-http", "--json-response")
-        self.assertTrue(mcp.settings.stateless_http)
-        self.assertTrue(mcp.settings.json_response)
+        self.assertTrue(transport_options.stateless_http)
+        self.assertTrue(transport_options.json_response)
 
     def test_stdio_transport_warns_that_the_flags_do_nothing(self):
         with self.assertLogs(cli.logger, level="WARNING") as logs:
@@ -788,7 +793,7 @@ class TestSessionGuardScope(unittest.TestCase):
     def test_stateless_disables_the_session_guard(self):
         """Stateless requests legitimately carry no session id, so guarding on
         header presence would reject every one of them."""
-        mcp.settings.stateless_http = True
+        transport_options.stateless_http = True
         try:
             app = cli._build_http_app("streamable-http", "127.0.0.1")
             guards = [
@@ -797,7 +802,7 @@ class TestSessionGuardScope(unittest.TestCase):
             self.assertEqual(len(guards), 1)
             self.assertFalse(guards[0].kwargs["guard_sessions"])
         finally:
-            mcp.settings.stateless_http = False
+            transport_options.stateless_http = False
 
     def test_sse_transport_does_not_guard_sessions(self):
         # SSE carries its session in a query parameter, not a header.
@@ -919,19 +924,16 @@ class TestRemoteBindPreflight(unittest.TestCase):
     def setUpClass(cls):
         from starlette.testclient import TestClient
 
-        cls._saved = getattr(mcp.settings, "transport_security", None)
-        mcp.settings.transport_security = cli._transport_security(cls.REMOTE)
-        # FastMCP builds its StreamableHTTPSessionManager ONCE
-        # (`if self._session_manager is None`) and freezes
-        # `security_settings` at that moment. Any earlier test that built
-        # a streamable-http app -- TestHttpAppPreflight does, on a
-        # loopback bind where rebinding protection is off entirely --
-        # leaves that permissive manager cached on the shared `mcp`
-        # singleton, and every later assertion about the rebinding gate
-        # passes without the gate ever running. Dropping the cache is
-        # what keeps these tests from being vacuous.
-        cls._saved_mgr = mcp._session_manager
-        mcp._session_manager = None
+        cls._saved = transport_options.transport_security
+        transport_options.transport_security = cli._transport_security(cls.REMOTE)
+        # mcp 1.x built its StreamableHTTPSessionManager ONCE and froze
+        # `security_settings` then, so an earlier loopback app left a
+        # permissive manager cached on the shared `mcp` singleton and every
+        # later rebinding assertion passed without the gate running. 2.x
+        # builds a manager per app; the reset is kept so a regression to
+        # caching cannot make these tests vacuous again.
+        cls._saved_mgr = mcp._lowlevel_server._session_manager
+        mcp._lowlevel_server._session_manager = None
         # Entered as a context manager so the lifespan runs: unlike a
         # preflight, a real POST reaches the session manager, which needs
         # its task group started.
@@ -941,8 +943,8 @@ class TestRemoteBindPreflight(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls._ctx.__exit__(None, None, None)
-        mcp._session_manager = cls._saved_mgr
-        mcp.settings.transport_security = cls._saved
+        mcp._lowlevel_server._session_manager = cls._saved_mgr
+        transport_options.transport_security = cls._saved
 
     def test_the_rebinding_gate_is_actually_live_in_this_fixture(self):
         """Guard the guard: prove the inner gate can still say no.

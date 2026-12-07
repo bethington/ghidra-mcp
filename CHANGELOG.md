@@ -8,6 +8,50 @@ Complete version history for the Ghidra MCP Server project.
 
 Changes on `dev` after 7.1.0.
 
+### Changed: the bridge runs on the mcp 2.x Python SDK
+
+`ghidra-mcp-bridge` now requires `mcp>=2.3.0,<3.0.0` (and `mcp-types`, which
+it imports by name, with the same bounds). The 1.x pin (`<2.0.0`) is gone:
+the bridge is built on `MCPServer` and the low-level server's request-handler
+and middleware seams, none of which exist in 1.x, so a 1.x SDK cannot import it.
+`uv.lock` pins the floor, and a unit test fails if the lock moves off it, so CI
+always runs the oldest SDK a user can install.
+
+What a client sees:
+
+- **Both protocol eras are served.** Handshake-era clients (2025-11-25 and
+  earlier) work as before. 2026-07-28 clients negotiate the stateless era
+  through `server/discover`; they get change notifications from a
+  `subscriptions/listen` stream, which the bridge feeds for tool-list changes,
+  resource updates and resource-list changes.
+- **Tool errors keep their text.** mcp 2.x hides the message of any exception
+  that is not a `ToolError` and replies with "Error executing tool X". The
+  bridge's failures (Ghidra's refusals, connection errors, validation messages)
+  are the answer the model needs, so every bridge tool reports them as
+  `ToolError`s and the text still reaches the client with `isError: true`.
+- **The 8 MiB response guard is server middleware.** In 1.x it wrapped the
+  write stream handed to the low-level server's `run`. 2.x has no such seam
+  for the 2026-07-28 era, so the guard now measures each response as it leaves
+  the handler chain, in both eras and on every transport, and replaces an
+  oversized one exactly as before. It no longer sees server-initiated
+  notifications; the bridge's are a URI or an empty body. The late
+  cancellation reply it also suppressed is gone from the SDK itself: 2.x never
+  answers a cancelled request.
+- **Capabilities match what is served.** `tools.listChanged` and
+  `resources.listChanged` are advertised in the handshake era. `subscribe`
+  stays off under `--stateless-http`. Empty `prompts`/`resources`
+  capabilities are not advertised.
+- **Progress heartbeats** use the SDK's request-scoped `report_progress`, so
+  they ride the calling request's own stream on streamable HTTP.
+
+Internals: a handshake-era client is tracked by its `Connection`, the one
+object that lives as long as the client (2.x creates a new session per
+request). The bridge checks that type directly, so a test double cannot pass
+for one. A coroutine scheduled onto a loop that has already closed is now
+closed instead of leaked. `tests/unit/test_mcp_sdk_contract.py` lists every
+private SDK attribute the bridge reads and runs a real in-process client
+through both protocol eras, so an SDK minor release that moves one fails CI.
+
 ### Fixed: headless `--help` names the fallback socket directory (#653)
 
 The help said the server always serves on
@@ -34,7 +78,9 @@ nothing by design, and that still counts as connected.
   truncation or retrying the operation; HTTP response buffering is also bounded.
 - Cancel bridge server requests without the SDK 1.28.1's late cancellation
   response, avoiding OpenCode's "unknown message ID" warnings while preserving
-  cancellation and request cleanup. SDK client behavior is unchanged.
+  cancellation and request cleanup. SDK client behavior is unchanged. (With the
+  mcp 2.x migration above, the SDK itself no longer answers a cancelled request;
+  the stdio test that pins this still passes unchanged.)
 
 ## v7.1.0 - 2026-11-18 — minor: Ghidra 12.2 and Java 25, decompiler symbols and equates, function resources, the decompilation tree, and fixes
 

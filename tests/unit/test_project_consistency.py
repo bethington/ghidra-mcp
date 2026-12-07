@@ -208,17 +208,17 @@ class TestBridgeConfiguration(unittest.TestCase):
         # The thin bridge uses stdlib http.client, not requests
         self.assertNotIn("import requests", content)
 
-    def test_mcp_requirement_excludes_the_2x_sdk(self):
-        """The declared `mcp` range must not admit an SDK without FastMCP.
+    def test_mcp_requirement_is_the_2x_sdk(self):
+        """The declared `mcp` range must admit exactly the SDK line the bridge is written for.
 
-        The bridge imports `mcp.server.fastmcp`, which 2.x removed when FastMCP
-        became MCPServer. `uv.lock` pins 1.28.1, so CI and every developer
-        checkout keep running a working SDK no matter what the range says --
-        but the published wheel is resolved fresh, so `pip install
-        ghidra-mcp-bridge` under a range like `<3.0.0` installs mcp 2.x and the
-        bridge dies at import with ModuleNotFoundError. Nothing else in this
-        repo can see that: it is the one dependency whose range is exercised
-        only by users.
+        Both bounds are load-bearing. The bridge is built on mcp 2.x
+        (`mcp.server.mcpserver.MCPServer`, the low-level `Server`'s
+        `add_request_handler` / `middleware` seams, `mcp_types.version`), none
+        of which exist in 1.x, so a floor below 2.3.0 lets `pip install
+        ghidra-mcp-bridge` resolve an SDK the bridge cannot import. A 3.x
+        ceiling guards the next rename. `uv.lock` pins one version, so CI and
+        every developer checkout never see the range -- only users do, which is
+        how a wheel that could not import shipped once already.
         """
         from packaging.specifiers import SpecifierSet
         from packaging.version import Version
@@ -227,23 +227,39 @@ class TestBridgeConfiguration(unittest.TestCase):
             r"(?ms)^dependencies = \[(.*?)^\]", PYPROJECT_TOML.read_text(encoding="utf-8")
         )
         self.assertIsNotNone(deps, "pyproject.toml has no [project] dependencies array")
-        requirement = re.search(r'"mcp([^"]*)"', deps.group(1))
-        self.assertIsNotNone(requirement, "pyproject.toml declares no `mcp` requirement")
+        for package in ("mcp", "mcp-types"):
+            requirement = re.search(rf'"{re.escape(package)}([<>=!~][^"]*)"', deps.group(1))
+            self.assertIsNotNone(requirement, f"pyproject.toml declares no `{package}` requirement")
+            spec = SpecifierSet(requirement.group(1))
+            for accepted in ("2.3.0", "2.9.9"):
+                self.assertIn(Version(accepted), spec, f"{package}{requirement.group(1)} rejects {accepted}")
+            for rejected in ("1.28.1", "2.2.0", "3.0.0"):
+                self.assertNotIn(
+                    Version(rejected),
+                    spec,
+                    f"{package}{requirement.group(1)} admits {rejected}, which the bridge cannot import",
+                )
 
-        spec = SpecifierSet(requirement.group(1))
-        for rejected in ("2.0.0", "2.2.0", "3.0.0"):
-            self.assertNotIn(
-                Version(rejected),
-                spec,
-                f"mcp{requirement.group(1)} admits {rejected}, which has no "
-                "mcp.server.fastmcp -- the installed bridge would fail at import",
-            )
-
-        self.assertIn(
+        source = bridge_source_text()
+        self.assertIn("mcp.server.mcpserver", source)
+        self.assertNotIn(
             "mcp.server.fastmcp",
-            bridge_source_text(),
-            "bridge no longer imports mcp.server.fastmcp: if it migrated to the "
-            "2.x MCPServer API, widen the range and rewrite this test",
+            source,
+            "bridge imports mcp.server.fastmcp again, which mcp 2.x removed",
+        )
+
+    def test_locked_mcp_is_the_floor(self):
+        """CI runs the lockfile, so locking the floor makes CI exercise the lowest admitted SDK."""
+        lock = (PROJECT_ROOT / "uv.lock").read_text(encoding="utf-8")
+        locked = re.search(r'(?m)^name = "mcp"\nversion = "([^"]+)"', lock)
+        self.assertIsNotNone(locked, "uv.lock has no mcp package entry")
+        deps = re.search(r"(?ms)^dependencies = \[(.*?)^\]", PYPROJECT_TOML.read_text(encoding="utf-8"))
+        floor = re.search(r'"mcp>=([0-9.]+)', deps.group(1))
+        self.assertEqual(
+            locked.group(1),
+            floor.group(1),
+            "uv.lock moved off the declared floor: raise the floor with it (or relock "
+            "to it) so CI still proves the oldest SDK a user can install",
         )
 
 

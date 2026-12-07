@@ -3,6 +3,8 @@
 import json
 import time
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from . import discovery
 from . import registry
 from . import state
@@ -15,8 +17,8 @@ from .config import (
 )
 
 
-class GhidraToolError(Exception):
-    """A tool call that failed, so FastMCP can mark the result ``isError``.
+class GhidraToolError(ToolError):
+    """A tool call that failed, so MCPServer can mark the result ``isError``.
 
     Every failure the bridge or the server can report arrives as a normal HTTP
     200 body — ``Response.Err`` renders ``{"error": ...}``, and dispatch builds
@@ -24,8 +26,10 @@ class GhidraToolError(Exception):
     Returning that string as a successful tool result made a failure
     indistinguishable from success at the protocol level: clients and agent
     loops that branch on ``isError`` saw every call succeed, and the model had
-    to notice the word "error" inside the JSON. Raising is how FastMCP is told
-    otherwise.
+    to notice the word "error" inside the JSON. Raising is how MCPServer is told
+    otherwise. It is a ``ToolError`` because mcp 2.x passes only those through
+    with their message; any other exception reaches the model as a bare
+    "Error executing tool <name>".
     """
 
 

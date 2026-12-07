@@ -1,20 +1,21 @@
 """Protocol regressions exercised through a real bridge stdio subprocess."""
 
+import asyncio
 import json
 import queue
 import subprocess
 import sys
 import threading
-from unittest.mock import Mock, patch
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 
 from mcp import types
-from mcp.shared.message import SessionMessage
+from mcp.shared.exceptions import MCPError
 
 from bridge_mcp_ghidra import transport
-from bridge_mcp_ghidra.protocol_safety import guard_message, _cancel_without_response
+from bridge_mcp_ghidra.protocol_safety import response_size_guard, response_wire_size
 
 _SERVER = r"""
 import asyncio
@@ -147,78 +148,63 @@ def test_cancelled_request_has_no_response_and_session_survives(peer):
     peer.ping(100)
 
 
+class _Ctx:
+    """The fields of ``ServerRequestContext`` the size guard reads."""
+
+    def __init__(self, method="tools/call", request_id="request-123", protocol_version="2025-11-25"):
+        self.method = method
+        self.request_id = request_id
+        self.protocol_version = protocol_version
+
+
+def _run_guard(result, limit, **ctx):
+    async def call_next(_ctx):
+        return result
+
+    return asyncio.run(response_size_guard(_Ctx(**ctx), call_next, limit=limit))
+
+
 @pytest.mark.parametrize("text", ['"\\\n' * 100, "😀世界" * 100])
-def test_guard_checks_exact_serialized_boundary_and_preserves_metadata(text):
-    message = SessionMessage(
-        types.JSONRPCMessage(
-            types.JSONRPCResponse(
-                jsonrpc="2.0",
-                id="request-123",
-                result={"content": [{"type": "text", "text": text}]},
-            )
-        )
-    )
-    size = len(message.message.model_dump_json(by_alias=True, exclude_none=True).encode("utf-8")) + 1
-    assert guard_message(message, limit=size) is message
-    guarded = guard_message(message, limit=size - 1)
-    assert guarded.message.root.id == "request-123"
-    assert guarded.metadata is message.metadata
-    assert guarded.message.root.result["isError"] is True
+def test_guard_checks_exact_serialized_boundary(text):
+    """The limit is the serialized JSON-RPC line, escaping and UTF-8 included."""
+    result = {"content": [{"type": "text", "text": text}], "isError": False}
+    envelope = {"jsonrpc": "2.0", "id": "request-123", "result": result}
+    size = len(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) + 1
+    assert response_wire_size("request-123", result) == size
+    assert _run_guard(result, limit=size) is result
+    guarded = _run_guard(result, limit=size - 1)
+    assert guarded["isError"] is True
+    assert "not retried" in guarded["content"][0]["text"]
 
 
-def test_non_tool_response_and_protocol_error_are_bounded():
-    for root in (
-        types.JSONRPCResponse(jsonrpc="2.0", id=3, result={"tools": ["x" * 10000]}),
-        types.JSONRPCError(jsonrpc="2.0", id=3, error=types.ErrorData(code=0, message="x" * 10000)),
-    ):
-        guarded = guard_message(SessionMessage(types.JSONRPCMessage(root)), limit=1000)
-        assert isinstance(guarded.message.root, types.JSONRPCError)
-        assert guarded.message.root.id == 3
-        assert len(guarded.message.model_dump_json().encode()) < 1000
+@pytest.mark.parametrize(
+    "protocol_version,result_type",
+    [("2025-11-25", None), ("2026-07-28", "complete")],
+)
+def test_oversized_tool_result_matches_each_protocol_era(protocol_version, result_type):
+    """A middleware result skips the SDK serializer, so the modern ``resultType`` is added here."""
+    guarded = _run_guard({"content": [{"type": "text", "text": "x" * 5000}]}, 1000, protocol_version=protocol_version)
+    assert guarded.get("resultType") == result_type
+    assert guarded["isError"] is True
 
 
-def test_oversized_notification_is_not_sent_as_unsolicited_error():
-    message = SessionMessage(
-        types.JSONRPCMessage(
-            types.JSONRPCNotification(
-                jsonrpc="2.0",
-                method="notifications/message",
-                params={"data": "x" * 10000},
-            )
-        )
-    )
-    assert guard_message(message, limit=1000) is None
+def test_non_tool_response_is_bounded_as_a_protocol_error():
+    with pytest.raises(MCPError) as raised:
+        _run_guard({"tools": ["x" * 10000]}, 1000, method="tools/list")
+    assert raised.value.error.code == types.INTERNAL_ERROR
+    assert len(raised.value.error.message) < 1000
 
 
-def test_cancellation_keeps_sdk_completion_cleanup_without_reply():
-    import anyio
-    from mcp.shared.session import RequestResponder
-
-    session = Mock()
-    completed = []
-
-    async def cancel():
-        responder = RequestResponder(1, None, Mock(), session, completed.append)
-        # RequestResponder.__exit__ discards CancelScope.__exit__'s return
-        # value; the low-level request handler catches this cancellation.
-        with pytest.raises(anyio.get_cancelled_exc_class()):
-            with responder:
-                await _cancel_without_response(responder)
-                assert responder.cancelled
-                assert not responder.in_flight
-                await anyio.lowlevel.checkpoint()
-
-    anyio.run(cancel)
-    assert len(completed) == 1
-    assert completed[0]._completed
-    session._send_response.assert_not_called()
+def test_notification_passes_through_untouched():
+    """No request id means no response to replace."""
+    result = {"data": "x" * 10000}
+    assert _run_guard(result, 1000, request_id=None) is result
 
 
-@pytest.mark.asyncio
-async def test_completed_request_is_not_cancelled_again():
-    responder = Mock(_completed=True)
-    await _cancel_without_response(responder)
-    responder._cancel_scope.cancel.assert_not_called()
+def test_guard_is_installed_on_the_bridge_server():
+    from bridge_mcp_ghidra.server import mcp
+
+    assert response_size_guard in mcp.middleware
 
 
 @pytest.mark.parametrize("declared_length", [100, None])
