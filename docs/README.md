@@ -12,6 +12,10 @@ release notes for Ghidra MCP.
 - Read `PROJECT_STRUCTURE.md` for the current layout of the codebase and where
   major subsystems live.
 - Read `TESTING.md` for local, CI, and live Ghidra release-regression testing.
+- Read [TESTING_MATRIX.md](TESTING_MATRIX.md) to find which tests a change needs
+  and why each guard exists.
+- Read [../CODING_STANDARDS.md](../CODING_STANDARDS.md) for the coding rules
+  review holds a change to.
 - Read [connection-triage-guide.md](connection-triage-guide.md) when an MCP client
   reports missing tools, an empty instance list, or a closed transport.
 - Read `NAMING_CONVENTIONS.md` for naming and file-layout guidance.
@@ -40,6 +44,7 @@ docs/
 ├── images/install/
 ├── PROJECT_STRUCTURE.md
 ├── TESTING.md
+├── TESTING_MATRIX.md
 ├── connection-triage-guide.md
 ├── NAMING_CONVENTIONS.md
 ├── HUNGARIAN_NOTATION.md

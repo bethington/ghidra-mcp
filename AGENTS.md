@@ -29,7 +29,8 @@ You are a coding agent working on **ghidra-mcp**, a Model Context Protocol serve
 
 - Run tests before committing: `pytest tests/unit/ -v --no-cov`
 - Build with Gradle: `./gradlew buildExtension -PGHIDRA_INSTALL_DIR=<ghidra-install>`
-- Follow existing code style
+- Follow [CODING_STANDARDS.md](CODING_STANDARDS.md); for anything it does not cover, follow existing code style
+- Before changing a file, find its row in [docs/TESTING_MATRIX.md](docs/TESTING_MATRIX.md) and run those tests
 - Update CHANGELOG.md for user-facing changes
 - Create PRs for review (don't push directly to main)
 - Use `python -m tools.setup bump-version --new X.Y.Z` to bump version across all maintained files atomically
