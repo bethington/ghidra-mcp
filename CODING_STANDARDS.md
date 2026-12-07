@@ -4,8 +4,9 @@ These are the rules for code in this repository, for contributors and for the
 agents that review their changes. Formatting is left to the tools (see
 [Mechanics](#mechanics)). This file covers what a formatter cannot check.
 
-Each rule comes from something that went wrong here. It gives the rule, the
-reason in a line or two, and what enforces it. Where a test enforces a rule, a
+Each numbered rule in sections 1–4 comes from something that went wrong here.
+It gives the rule, the reason in a line or two, and what enforces it. Sections
+5–7 are shorter checklists. Each one ends with what enforces it. Where a test enforces a rule, a
 change that breaks the rule fails that test. Where review is the only check,
 the rule says so.
 
@@ -266,6 +267,11 @@ CONTRIBUTING. The rules that have cost the most:
 - **Route naming and documentation checks through `NamingConventions`.** The
   tool layer enforces RE conventions so prompts do not have to.
 
+*Enforced by:* the live `open_program` → `close_program` → `undo_checkout`
+round trip described in the `ProgramScriptService.java` row of
+[docs/TESTING_MATRIX.md](docs/TESTING_MATRIX.md), `ProjectProgramProviderTest`
+and `NamingConventionsTest`. Transactions and Swing hops: review.
+
 ## 6. Endpoints and the response contract
 
 - Every endpoint returns JSON. A list-shaped tool returns a named plural key
@@ -276,7 +282,12 @@ CONTRIBUTING. The rules that have cost the most:
 - Never hand-edit a tool's `category` in `tests/endpoints.json`. It is the tool
   group the bridge loads by, and it comes from the annotation.
 - Accept `program` on every call that touches a program. Callers should pass a
-  full project path when two programs share a name.
+  full project path when two programs share a name. Without it, a write lands
+  in whichever program happens to be current.
+
+*Enforced by:* `EndpointsJsonParityTest` (catalog and category against the
+annotations) and `tests/offline/` (response shapes against the recorded
+conformance snapshots). The JSON shape of a new endpoint: review.
 
 ## 7. Comments and documentation
 
@@ -287,6 +298,9 @@ CONTRIBUTING. The rules that have cost the most:
   re-checked; "this is rare" cannot.
 - **Published counts come from the catalog.** Do not type a tool or endpoint
   count into a document by hand; `test_published_counts.py` will reject it.
+
+*Enforced by:* `test_published_counts.py` for counts. Everything else in this
+section: review.
 
 ## Mechanics
 

@@ -12,7 +12,8 @@ failed. The general rules behind these rows are in
 [CODING_STANDARDS.md](../CODING_STANDARDS.md).
 
 This table moved here from `CLAUDE.md` on 2026-12-07 so that file stays short
-enough to load into every agent session. The rows are unchanged.
+enough to load into every agent session. The rows are unchanged, apart from two
+phrases that pointed at their old place in that file.
 
 | Change location | Run |
 | --- | --- |

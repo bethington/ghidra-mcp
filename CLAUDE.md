@@ -54,8 +54,14 @@ Sharing a subject matter is not the same as sharing a codebase.
 This is written down because judgement alone did not hold: `scripts/d2probe/`
 was committed here on 2026-08-02 after its own README called it out of scope,
 on the reasoning that the wrong repo beat no repo. If something needs rescuing
-and does not fit the list above, move it to the repo where it belongs. (Those
-files were removed on 2026-08-11 and now live in D2MOO `tools/d2probe/`.)
+and does not fit the list above, move it to the repo where it belongs. Those
+files were removed on 2026-08-11 and now live in D2MOO `tools/d2probe/`. History
+was not rewritten, so the directory can still be recovered here:
+
+```text
+git log --all --diff-filter=D -1 --format=%H -- scripts/d2probe   # the deleting commit
+git checkout <that-sha>^ -- scripts/d2probe                       # restore into a worktree
+```
 
 ## Architecture
 
