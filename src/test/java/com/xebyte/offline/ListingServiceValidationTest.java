@@ -61,6 +61,40 @@ public class ListingServiceValidationTest extends TestCase {
     }
 
     @SuppressWarnings("unchecked")
+    public void testConvertNumberNegativeIsTwosComplementAtSize() {
+        Response r = listing.convertNumber("-8", 4);
+        assertTrue(r instanceof Response.Ok);
+        Map<String, Object> data = (Map<String, Object>) ((Response.Ok) r).data();
+        assertEquals("0xFFFFFFF8", data.get("hexadecimal"));
+        assertEquals("4294967288", data.get("decimal_unsigned"));
+        assertEquals("-8", data.get("decimal_signed"));
+
+        data = (Map<String, Object>) ((Response.Ok) listing.convertNumber("-0x10", 2)).data();
+        assertEquals("0xFFF0", data.get("hexadecimal"));
+        assertEquals("-16", data.get("decimal_signed"));
+
+        data = (Map<String, Object>) ((Response.Ok) listing.convertNumber("-1", 8)).data();
+        assertEquals("0xFFFFFFFFFFFFFFFF", data.get("hexadecimal"));
+        assertEquals("-1", data.get("decimal_signed"));
+    }
+
+    public void testConvertNumberLoneMinusReports() {
+        Response r = listing.convertNumber("-", 4);
+        assertTrue(r instanceof Response.Err);
+        assertTrue(((Response.Err) r).message().contains("Invalid number format"));
+    }
+
+    /** 16 bytes used to answer 0 for every input; 0 and -1 used to answer "Flags = '0'". */
+    public void testConvertNumberRefusesSizesItCannotMask() {
+        for (int size : new int[]{0, -1, 9, 16}) {
+            Response r = listing.convertNumber("255", size);
+            assertTrue("size " + size, r instanceof Response.Err);
+            assertTrue("size " + size, ((Response.Err) r).message().contains("size must be between 1 and 8"));
+        }
+        assertTrue(listing.convertNumber("255", 3) instanceof Response.Ok);
+    }
+
+    @SuppressWarnings("unchecked")
     public void testExternalLocationsNullAddressViaKind() {
         Program program = mock(Program.class);
         ExternalManager extMgr = mock(ExternalManager.class);

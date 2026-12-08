@@ -42,6 +42,14 @@ Changes on `dev` after 7.1.0.
   are no longer rejected merely because `GetTransform` exists. Other naming-quality
   and Function ID checks remain enforced, as does Ghidra's symbol validation.
 
+### Fixed: `convert_number` accepts negative input and refuses sizes it cannot mask
+
+- A leading minus is read as a two's-complement value at the requested size:
+  `convert_number("-8", size=4)` answers `0xFFFFFFF8` instead of
+  `Invalid number format: -8`. Hex, binary and octal take the sign too.
+- A `size` outside 1 to 8 bytes is refused by name. `size=16` used to answer 0
+  for every input, and `size=0` answered `Flags = '0'`.
+
 ### Fixed: `list_strings` supports configurable `min_length` (#689)
 
 - Added optional `min_length` query parameter (default `4`, pass `1` for short
