@@ -99,6 +99,13 @@ closed instead of leaked. `tests/unit/test_mcp_sdk_contract.py` lists every
 private SDK attribute the bridge reads and runs a real in-process client
 through both protocol eras, so an SDK minor release that moves one fails CI.
 
+### Fixed: `get_type_size` knows built-in types the program has not used yet
+
+- `get_type_size("int")` on a freshly imported binary answered
+  `Data type not found: int`, and so did `char`, `long` and `int *`: the lookup
+  searched only the types the program already stores. It now falls back to the
+  resolver the type-applying tools use, without storing the type.
+
 ### Fixed: headless `--help` names the fallback socket directory (#653)
 
 The help said the server always serves on
