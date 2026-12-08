@@ -1059,9 +1059,11 @@ public class DataTypeService {
             category = "datatype", access = ToolAccess.DESTRUCTIVE)
     public Response deleteDataType(
             @Param(value = "type_name", source = ParamSource.BODY,
-                   description = "Simple name of the type to delete, matched across every category (no "
-                               + "/path prefix needed). Deletion fails while anything still references "
-                                + "the type unless force=true.") String typeName,
+                   description = "Type to delete: a category-qualified path (/Types/State) or a simple "
+                               + "name. A simple name is matched across every category and is refused "
+                               + "with the candidate paths when more than one category holds it. "
+                               + "Deletion fails while anything still references the type unless "
+                               + "force=true.") String typeName,
             @Param(value = "resolve_demangler_duplicate", source = ParamSource.BODY, defaultValue = "false",
                    description = "If delete fails, attempt resolve_duplicate_type to remove a /Demangler size-1 stub when a larger same-named type exists.") boolean resolveDemanglerDuplicate,
             @Param(value = "program", defaultValue = "") Program program,
@@ -1073,6 +1075,20 @@ public class DataTypeService {
         try {
             threadingStrategy.executeWrite(program, "Delete data type", () -> {
                 DataTypeManager dtm = program.getDataTypeManager();
+                if (!typeName.contains("/")) {
+                    List<String> candidates = new ArrayList<>();
+                    Iterator<DataType> all = dtm.getAllDataTypes();
+                    while (all.hasNext()) {
+                        DataType dt = all.next();
+                        if (dt.getName().equals(typeName)) candidates.add(dt.getPathName());
+                    }
+                    if (candidates.size() > 1) {
+                        Collections.sort(candidates);
+                        throw new Refusal("Type name '" + typeName + "' is ambiguous: it exists in "
+                                + candidates.size() + " categories " + candidates
+                                + ". Pass the full path of the one to delete.");
+                    }
+                }
                 DataType dataType = ServiceUtils.findDataTypeByNameInAllCategories(dtm, typeName);
 
                 if (dataType == null) {

@@ -143,6 +143,26 @@ public class DataTypeEditingGhidraTest {
         ok(service.deleteDataType("S", false, program, true));
     }
 
+    @Test public void deletionByQualifiedPathLeavesTheSameNameInAnotherCategory() {
+        ok(service.createStruct("State", "[{\"name\":\"a\",\"type\":\"uint\"}]", false, program, "/Types"));
+        ok(service.createStruct("State", "[{\"name\":\"b\",\"type\":\"ushort\"}]", false, program, "/Other"));
+        DataTypeManager dtm = program.getDataTypeManager();
+
+        Response ambiguous = service.deleteDataType("State", false, program, false);
+        assertTrue(ambiguous.toJson(), ambiguous instanceof Response.Err);
+        assertTrue(ambiguous.toJson(), ambiguous.toJson().contains("/Types/State"));
+        assertTrue(ambiguous.toJson(), ambiguous.toJson().contains("/Other/State"));
+        assertNotNull(dtm.getDataType("/Types/State"));
+        assertNotNull(dtm.getDataType("/Other/State"));
+
+        ok(service.deleteDataType("/Types/State", false, program, false));
+        assertNull(dtm.getDataType("/Types/State"));
+        assertNotNull(dtm.getDataType("/Other/State"));
+
+        ok(service.deleteDataType("State", false, program, false));
+        assertNull(dtm.getDataType("/Other/State"));
+    }
+
     @Test public void enumArrayInputUnionDetailsAndKindSearch() {
         ok(service.createEnum("Mode", "[{\"name\":\"MODE_A\",\"value\":1}]", 4, program, "/Types"));
         ok(service.createUnion("U", "[{\"name\":\"bytes\",\"type\":\"uchar[4]\"},{\"name\":\"number\",\"type\":\"uint\"}]", program, "/Types"));
