@@ -15,6 +15,19 @@ Changes on `dev` after 7.1.0.
   are no longer rejected merely because `GetTransform` exists. Other naming-quality
   and Function ID checks remain enforced, as does Ghidra's symbol validation.
 
+### Fixed: `list_strings` supports configurable `min_length` (#689)
+
+- Added optional `min_length` query parameter (default `4`, pass `1` for short
+  strings or `0` for no length limit; rejects values `< 0`) to `/list_strings`,
+  replacing the hardcoded 4-character cutoff in `ServiceUtils.isQualityString`
+  with `isQualityString(str, minLength)`.
+- Explicit empty-string handling in `ServiceUtils.isQualityString(str, minLength)`
+  avoids `0.0 / 0` `NaN` behavior when `min_length=0`, and
+  `ServiceUtils.isStringData` now guards against a null `DataType`.
+- Updated the `/list_strings` tool description to document `min_length`, the
+  >=80% printable ASCII quality filter, and top-level `getDefinedData`
+  iteration.
+
 ### Changed: the bridge runs on the mcp 2.x Python SDK
 
 `ghidra-mcp-bridge` now requires `mcp>=2.3.0,<3.0.0` (and `mcp-types`, which
