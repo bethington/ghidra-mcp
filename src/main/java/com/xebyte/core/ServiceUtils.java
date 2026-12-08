@@ -201,8 +201,23 @@ public final class ServiceUtils {
      * Check if a string meets quality criteria: 4+ chars, 80%+ printable ASCII.
      */
     public static boolean isQualityString(String str) {
-        if (str == null || str.length() < 4) {
+        return isQualityString(str, 4);
+    }
+
+    /**
+     * Check if a string meets quality criteria: at least {@code minLength} decoded
+     * characters and at least 80% printable ASCII (bytes 32..126, {@code \n},
+     * {@code \r}, {@code \t}).
+     */
+    public static boolean isQualityString(String str, int minLength) {
+        if (str == null) {
             return false;
+        }
+        if (minLength > 0 && str.length() < minLength) {
+            return false;
+        }
+        if (str.isEmpty()) {
+            return minLength <= 0;
         }
 
         int printableCount = 0;
@@ -224,7 +239,10 @@ public final class ServiceUtils {
         if (data == null) return false;
 
         DataType dt = data.getDataType();
-        String typeName = dt.getName().toLowerCase();
+        if (dt == null) return false;
+        String name = dt.getName();
+        if (name == null) return false;
+        String typeName = name.toLowerCase();
         return typeName.contains("string") || typeName.contains("char") || typeName.equals("unicode");
     }
 
