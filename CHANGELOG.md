@@ -4,7 +4,7 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
-## Unreleased
+## v7.2.0 (unreleased)
 
 Changes on `dev` after 7.1.0.
 
@@ -14,10 +14,6 @@ Changes on `dev` after 7.1.0.
   enforce mode. Descriptive names such as `GetNamedMatrixAlignmentTransformFlags`
   are no longer rejected merely because `GetTransform` exists. Other naming-quality
   and Function ID checks remain enforced, as does Ghidra's symbol validation.
-
-## v7.2.0 (unreleased)
-
-Changes on `dev` after 7.1.0.
 
 ### Changed: the bridge runs on the mcp 2.x Python SDK
 
