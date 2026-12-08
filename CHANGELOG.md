@@ -35,6 +35,13 @@ Changes on `dev` after 7.1.0.
   in both GUI and headless mode without changing its layout or field comments.
   `get_struct_layout` now includes the description for read-back.
 
+### Fixed — similar function names no longer block renames
+
+- `rename_function` treats token-subset similarity as an advisory warning even in
+  enforce mode. Descriptive names such as `GetNamedMatrixAlignmentTransformFlags`
+  are no longer rejected merely because `GetTransform` exists. Other naming-quality
+  and Function ID checks remain enforced, as does Ghidra's symbol validation.
+
 ### Fixed: `list_strings` supports configurable `min_length` (#689)
 
 - Added optional `min_length` query parameter (default `4`, pass `1` for short
