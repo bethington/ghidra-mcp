@@ -769,9 +769,9 @@ Map<String, Object> out = new LinkedHashMap<>();
                                + "allowed and validated separately (MODULE_GetValue). The quality "
                                + "gate rejects a vague verb carrying fewer than two specifier tokens "
                                + "(ProcessData), a single-token name (Get), a weak-noun-only name "
-                                + "(GetInfo). Token-subset similarity to another function within the same "
-                                + "module prefix produces only an advisory warning, never a rejection. "
-                                + "strict_mode=warn downgrades naming-quality rejections to warnings.") String newName,
+                               + "(GetInfo). Token-subset similarity to another function within the same "
+                               + "module prefix produces only an advisory warning, never a rejection. "
+                               + "strict_mode=warn downgrades naming-quality rejections to warnings.") String newName,
             @Param(value = "program", defaultValue = "") Program program,
             @Param(value = "strict_mode", source = ParamSource.BODY, defaultValue = "",
                    description = "Optional per-call override for naming enforcement: 'enforce' (reject "
@@ -823,7 +823,9 @@ Map<String, Object> out = new LinkedHashMap<>();
                 enforcementWarnings.add("Advisory name similarity: '" + newName
                         + "' and '" + collidesWith + "' have overlapping token sets. "
                         + "This is not a symbol collision; shared tokens may describe related "
-                        + "functions with distinct behavior.");
+                        + "functions with distinct behavior. If the two really do the same thing, "
+                        + "add a token that says how they differ (for example Broadcast, Local, "
+                        + "ByIndex, ForPlayer or WithRetry).");
             }
             // ---- Function ID gate --------------------------------------
             // Refuse to bury an authoritative library identification under a

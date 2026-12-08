@@ -73,6 +73,38 @@ public class FunctionServiceRenameTest {
         assertAdvisoryRename("GetTransform");
     }
 
+    @Test
+    public void advisoryNamesADistinguishingToken() throws Exception {
+        Response response = service.renameFunctionByAddress(target, "GetTransformFlags", program, "enforce");
+        Map<?, ?> data = (Map<?, ?>) ((Response.Ok) response).data();
+        assertTrue(response.toJson(), data.get("warnings").toString().contains("ByIndex"));
+    }
+
+    @Test
+    public void functionIdStillRejectsWhenTheSimilarityAdvisoryAlsoFires() throws Exception {
+        // CRT_GetTransformFlags is a token superset of CRT_GetTransform (same module prefix),
+        // so the advisory would fire, but Function ID identified this function as _qsort.
+        when(existing.getName()).thenReturn("CRT_GetTransform");
+        Bookmark fid = mock(Bookmark.class);
+        when(fid.getCategory()).thenReturn(NamingConventions.FID_BOOKMARK_CATEGORY);
+        when(fid.getComment()).thenReturn("Library Function - Single Match,  _qsort");
+        when(program.getBookmarkManager().getBookmarks(target.getEntryPoint()))
+                .thenReturn(new Bookmark[] {fid});
+        assertEquals("precondition: the names are token-subset similar", "CRT_GetTransform",
+                NamingConventions.findTokenSubsetCollision("CRT_GetTransformFlags",
+                        List.of("CRT_GetTransform")));
+
+        Response response = service.renameFunctionByAddress(
+                target, "CRT_GetTransformFlags", program, "enforce");
+
+        assertTrue(response.toJson(), response instanceof Response.Ok);
+        Map<?, ?> data = (Map<?, ?>) ((Response.Ok) response).data();
+        assertEquals(response.toJson(), "rejected", data.get("status"));
+        assertEquals(response.toJson(), "fid_override", data.get("error"));
+        assertEquals(response.toJson(), "_qsort", data.get("fid_name"));
+        verify(target, never()).setName(anyString(), any(SourceType.class));
+    }
+
     private void assertAdvisoryRename(String name) throws Exception {
         Response response = service.renameFunctionByAddress(target, name, program, "enforce");
         assertTrue(response.toJson(), response instanceof Response.Ok);
