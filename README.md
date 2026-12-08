@@ -1066,7 +1066,7 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 - `list_globals` - List global variables
 - `list_program_items` - List one kind of program inventory with pagination
 - `list_shadowed_globals` - List named global DATA symbols that have NO type of their own because a larger data unit starting at an earlier address covers them
-- `list_strings` - List defined strings
+- `list_strings` - List top-level defined strings with optional substring filter and minimum length filter (min_length, default 4, with >=80% printable ASCII quality check)
 - `search_strings` - Search defined strings by a regex/substring pattern
 - `set_equate` - Apply, remove or rename equates
 

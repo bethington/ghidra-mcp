@@ -2333,13 +2333,14 @@
         "offset",
         "limit",
         "filter",
+        "min_length",
         "program"
       ],
       "servers": [
         "gui",
         "headless"
       ],
-      "description": "List defined strings"
+      "description": "List top-level defined strings with optional substring filter and minimum length filter (min_length, default 4, with >=80% printable ASCII quality check). Iterates top-level defined data only (does not descend into nested struct fields)."
     },
     {
       "path": "/mcp/health",
