@@ -4,7 +4,7 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
-## Unreleased
+## v7.2.0 (unreleased)
 
 Changes on `dev` after 7.1.0.
 
@@ -24,6 +24,8 @@ Changes on `dev` after 7.1.0.
   defaults to preserving layout (`shrink=true` explicitly shifts fields).
 - Type deletion checks users and applied data (including typedef/pointer
   wrappers and function variables/returns) and refuses unless `force=true`.
+- `delete_data_type` accepts a category path (`/Types/State`) and refuses a
+  simple name that more than one category holds, listing the candidate paths.
 - `search_data_types` gains an optional kind filter and accepts an empty pattern;
   `get_type_size` reports members, signatures and base types.
 
@@ -32,10 +34,6 @@ Changes on `dev` after 7.1.0.
 - `set_comment(type="struct", struct_name=..., comment=...)` sets, replaces, or clears a structure's description
   in both GUI and headless mode without changing its layout or field comments.
   `get_struct_layout` now includes the description for read-back.
-
-## v7.2.0 (unreleased)
-
-Changes on `dev` after 7.1.0.
 
 ### Changed: the bridge runs on the mcp 2.x Python SDK
 
