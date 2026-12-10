@@ -119,6 +119,7 @@ ENDPOINT_TIER: dict[str, InvalidationTier] = {
     "/set_function_this_type": InvalidationTier.CALLERS,
     "/set_function_no_return": InvalidationTier.CALLERS,
     "/apply_data_type": InvalidationTier.CALLERS,
+    "/clear_data": InvalidationTier.CALLERS,
     "/create_function": InvalidationTier.CALLERS,
     "/delete_function": InvalidationTier.CALLERS,
     "/delete_function_tag": InvalidationTier.CALLERS,
