@@ -108,6 +108,12 @@ ENDPOINT_TIER: dict[str, InvalidationTier] = {
     "/clear_instruction_flow_override": InvalidationTier.LOCAL,
     "/add_memory_reference": InvalidationTier.LOCAL,
     "/remove_reference": InvalidationTier.LOCAL,
+    # Stack-depth and call-site prototype overrides live on a call instruction, so
+    # only the decompilation of the function containing it changes.
+    "/set_stack_depth_change": InvalidationTier.LOCAL,
+    "/remove_stack_depth_change": InvalidationTier.LOCAL,
+    "/set_call_site_prototype": InvalidationTier.LOCAL,
+    "/adjust_pointer_offset": InvalidationTier.LOCAL,
     # --- CALLERS: signature/name visible at call sites ---
     "/rename_function": InvalidationTier.CALLERS,
     "/rename_symbol": InvalidationTier.CALLERS,
@@ -118,6 +124,7 @@ ENDPOINT_TIER: dict[str, InvalidationTier] = {
     "/apply_documentation": InvalidationTier.CALLERS,
     "/set_function_this_type": InvalidationTier.CALLERS,
     "/set_function_no_return": InvalidationTier.CALLERS,
+    "/set_function_calling_convention": InvalidationTier.CALLERS,
     "/apply_data_type": InvalidationTier.CALLERS,
     "/clear_data": InvalidationTier.CALLERS,
     "/create_function": InvalidationTier.CALLERS,

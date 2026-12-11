@@ -31,7 +31,7 @@ _Last updated: 2026-11-24, against `dev` after 7.1.0. For the tool inventory see
 
 ### 1. Tool-surface size
 
-**The problem.** The server advertises 221 tools. Several MCP clients cannot
+**The problem.** The server advertises 228 tools. Several MCP clients cannot
 accept a `tools/list` that large. Gemini rejects it outright with HTTP 400
 `INVALID_ARGUMENT` — "too many states for serving" — before a single tool is
 called (#440). Even where it works, the schema consumes context that the model
@@ -48,7 +48,7 @@ shipped to 209: one function reader (`get_functions`), one function search
 cursor tool (`get_ui_cursor`), one health answer (`check_connection`), and one
 name per program operation on both servers, plus `set_memory_block`, and one documentation writer (`apply_documentation`).
 The decompilation tree, `partition_program`, `find_type_users` and `get_change_token` came after
-7.0.0. The catalog stands at 221 today. See
+7.0.0. The catalog stands at 228 today. See
 `CHANGELOG.md` and
 `docs/project-management/MIGRATION_7.0.0_TOOL_CONSOLIDATION.md` for the
 old-to-new call-site mapping.
@@ -56,7 +56,7 @@ old-to-new call-site mapping.
 **Also done, in 7.0.0.** Lazy loading is now the **default** (#440, PR #452), so
 a client that cannot take the full set works out of the box rather than after
 reading the docs. The core groups loaded on connect are `listing`, `function`
-and `program` — 70 endpoints plus the 8 static bridge tools. `--no-lazy`
+and `program` — 77 endpoints plus the 8 static bridge tools. `--no-lazy`
 restores eager registration for clients that ignore `tools/list_changed`.
 
 Issue #440 is closed: the fix shipped in 7.0.0.
