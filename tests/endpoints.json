@@ -1,7 +1,7 @@
 {
   "version": "7.1.0",
   "description": "GhidraMCP REST API Endpoint Specification",
-  "total_endpoints": 227,
+  "total_endpoints": 228,
   "categories": {
     "analysis": "Completeness analysis, control flow, similarity, memory inspection",
     "comment": "Plate, decompiler, disassembly and repeatable comments",
@@ -312,7 +312,9 @@
         "type_name",
         "clear_existing",
         "program",
-        "strict_mode"
+        "strict_mode",
+        "items",
+        "label"
       ],
       "servers": [
         "gui",
@@ -464,7 +466,9 @@
         "decompiler_comments",
         "disassembly_comments",
         "plate_comment",
-        "program"
+        "program",
+        "comments",
+        "comment_type"
       ],
       "servers": [
         "gui",
@@ -544,6 +548,21 @@
         "headless"
       ],
       "description": "Check an open program back in to the shared Ghidra Server as a new version"
+    },
+    {
+      "path": "/clear_data",
+      "method": "POST",
+      "category": "datatype",
+      "params": [
+        "address",
+        "size",
+        "program"
+      ],
+      "servers": [
+        "gui",
+        "headless"
+      ],
+      "description": "Undefine data/code units without changing memory bytes. Without size, clears the entire containing data item. Explicit size clears intersecting code units; their full extents may exceed the requested range. Refuses with type_would_evict when the range would clear a named global."
     },
     {
       "path": "/clear_flow_and_repair",
@@ -745,7 +764,8 @@
         "address",
         "name",
         "disassemble_first",
-        "program"
+        "program",
+        "items"
       ],
       "servers": [
         "gui",
@@ -779,7 +799,9 @@
         "address",
         "name",
         "labels",
-        "program"
+        "program",
+        "primary",
+        "namespace"
       ],
       "servers": [
         "gui",
@@ -2720,7 +2742,8 @@
         "oldName",
         "new_name",
         "program",
-        "strict_mode"
+        "strict_mode",
+        "renames"
       ],
       "servers": [
         "gui",
@@ -2740,7 +2763,8 @@
         "kind",
         "old_name",
         "program",
-        "strict_mode"
+        "strict_mode",
+        "renames"
       ],
       "servers": [
         "gui",

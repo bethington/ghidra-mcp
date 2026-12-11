@@ -525,6 +525,31 @@ routed through the server's threading strategy, not filesystem-only.
 - **`/find_type_users`** lists the functions whose decompilation references a data type,
   or one field of it.
 
+### Added — atomic batches for editing tools, and `clear_data`
+
+- `rename_function` (`renames`) and `create_function` (`items`) gain batch modes;
+  a batch rolls back entirely when any item fails or is rejected by a naming gate.
+  Creating a function at an existing entry with a different name renames it
+  through `rename_function`'s naming-quality gate.
+- `rename_symbol` gains a `renames` batch mode and `kind=namespace|class`, which
+  renames the namespace symbol rather than a similarly named structure or function.
+  `create_label` gains `namespace` (created if missing) and `primary` (replaces
+  user-defined labels at the address) options, in single and bulk mode.
+- `apply_data_type` gains an `items` batch mode and an optional `label` created in
+  the same transaction; the existing type and eviction safeguards still apply.
+- Added `clear_data`, which undefines data without changing memory bytes and clears
+  the complete containing item when no size is given. `inspect_memory_content` now
+  reports the containing data item's type, size, label, value and offset.
+- `batch_set_comments` accepts generic `comments` of any of the five listing kinds
+  (`comment_type`), including null/empty clearing and the existing global
+  plate-comment checks.
+
+### Fixed — class and namespace rename resolution
+
+- `rename_symbol(kind=class|namespace)` resolves addressless namespaces through
+  direct global lookup and member/ancestor namespaces, restoring class renames that
+  previously reported “not found”. Ambiguous bare names still require qualification.
+
 ### Performance — `get_functions` opens one decompiler per call (#575)
 
 Every decompile in a `get_functions` call -- each target and each caller decompiled for

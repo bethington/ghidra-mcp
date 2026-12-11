@@ -1,5 +1,5 @@
 {
-  "count": 222,
+  "count": 223,
   "tools": [
     {
       "category": "function",
@@ -748,17 +748,19 @@
       "method": "POST",
       "params": [
         {
+          "default": "",
           "description": "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> (e.g., mem:1000, code:ff00). Note: some programs — particularly embedded/microcontroller targets — are not address-space-agnostic; use get_address_spaces to discover spaces before assuming a plain hex address is unambiguous.",
           "name": "address",
           "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
+          "default": "",
           "description": "Type to apply at the address. Any name the resolver understands: a built-in (uint, char *), an existing struct/enum/typedef name, a pointer chain (int**), or array syntax basetype[count] such as dword[10]. Create the type first with create_struct / create_enum / create_derived_type if it does not exist yet.",
           "name": "type_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
@@ -782,6 +784,22 @@
           "default": "",
           "description": "Optional per-call override for naming enforcement: 'enforce' / 'warn' / 'off'. Omit to use the project/global setting.",
           "name": "strict_mode",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic batch [{address,data_type,label?},...]; same type and eviction safeguards as single mode",
+          "name": "items",
+          "required": false,
+          "source": "body",
+          "type": "array"
+        },
+        {
+          "default": "",
+          "description": "Optional label created in the same transaction",
+          "name": "label",
           "required": false,
           "source": "body",
           "type": "string"
@@ -1198,10 +1216,11 @@
       "method": "POST",
       "params": [
         {
+          "default": "",
           "description": "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> (e.g., mem:1000, code:ff00). Note: some programs — particularly embedded/microcontroller targets — are not address-space-agnostic; use get_address_spaces to discover spaces before assuming a plain hex address is unambiguous.",
           "name": "address",
           "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
@@ -1235,6 +1254,22 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic generic [{address,comment},...]; empty/null comments clear",
+          "name": "comments",
+          "required": false,
+          "source": "body",
+          "type": "array"
+        },
+        {
+          "default": "decompiler",
+          "description": "eol/disassembly, pre/decompiler, post, plate or repeatable for generic comments",
+          "name": "comment_type",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -1400,6 +1435,41 @@
         }
       ],
       "path": "/checkin_program",
+      "read_only": false
+    },
+    {
+      "category": "datatype",
+      "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
+      "description": "Undefine data/code units without changing memory bytes. Without size, clears the entire containing data item. Explicit size clears intersecting code units; their full extents may exceed the requested range. Refuses with type_would_evict when the range would clear a named global.",
+      "destructive": true,
+      "method": "POST",
+      "params": [
+        {
+          "description": "Start address or an address within a data item",
+          "name": "address",
+          "param_type": "address",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "0",
+          "description": "Positive byte count, or 0 to clear the containing data item",
+          "name": "size",
+          "required": false,
+          "source": "body",
+          "type": "integer"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/clear_data",
       "read_only": false
     },
     {
@@ -1802,16 +1872,17 @@
       "method": "POST",
       "params": [
         {
+          "default": "",
           "description": "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> (e.g., mem:1000, code:ff00). Note: some programs — particularly embedded/microcontroller targets — are not address-space-agnostic; use get_address_spaces to discover spaces before assuming a plain hex address is unambiguous.",
           "name": "address",
           "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
           "default": "",
-          "description": "Optional name for the new function; leave empty to keep Ghidra's generated FUN_<address>. Written directly, so the naming-quality gate does not run here — use rename_function if you want it to.",
+          "description": "Optional name for the new function; leave empty to keep Ghidra's generated FUN_<address>. Written directly, so the naming-quality gate does not run for new functions. Renaming an existing entry uses rename_function's naming-quality gate.",
           "name": "name",
           "required": false,
           "source": "body",
@@ -1832,6 +1903,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic batch [{address,name?},...]; existing entry functions are renamed when a name is supplied",
+          "name": "items",
+          "required": false,
+          "source": "body",
+          "type": "array"
         }
       ],
       "path": "/create_function",
@@ -1880,8 +1959,8 @@
     {
       "category": "symbol",
       "category_description": "Create/rename/delete labels, rename data, globals, external locations",
-      "description": "Create ONE label (address + name) OR MANY in one call (labels=[{address,name}, ...]). On programs with multiple address spaces, prefix addresses with the space name (mem:1000). Replaces batch_create_labels.",
-      "destructive": false,
+      "description": "Create ONE label (address + name) OR MANY in one call (labels=[{address,name}, ...]). primary=true deletes existing user-defined labels. On programs with multiple address spaces, prefix addresses with the space name (mem:1000). Replaces batch_create_labels.",
+      "destructive": true,
       "method": "POST",
       "params": [
         {
@@ -1915,6 +1994,22 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "false",
+          "description": "Replace user-defined labels and make this label primary, in single or batch mode",
+          "name": "primary",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
+        },
+        {
+          "default": "",
+          "description": "Optional qualified namespace, created if missing",
+          "name": "namespace",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -6259,7 +6354,7 @@
     {
       "category": "function",
       "category_description": "Decompile, rename, prototype, variables, batch rename, create/delete functions",
-      "description": "Rename a function identified by name OR address. Runs the full naming-quality gate (verb-tier specificity + token-subset collision) with an optional strict_mode override. Replaces rename_function_by_address.",
+      "description": "Rename a function identified by name OR address. Enforces naming quality with an optional strict_mode override; token-subset similarity is advisory only. Replaces rename_function_by_address.",
       "destructive": false,
       "method": "POST",
       "params": [
@@ -6269,16 +6364,18 @@
             "function",
             "oldName"
           ],
+          "default": "",
           "description": "Function name or address to rename. Address accepts 0x<hex> or <space>:<hex> (e.g., mem:1000, code:ff00); a plain name resolves by exact function name.",
           "name": "old_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
-          "description": "New function name in PascalCase, verb first: GetPlayerHealth, not get_player_health and not PlayerHealth. An UPPERCASE module prefix is allowed and validated separately (MODULE_GetValue). The quality gate rejects a vague verb carrying fewer than two specifier tokens (ProcessData), a single-token name (Get), a weak-noun-only name (GetInfo), and a name whose tokens are a strict subset of an existing function's within the same module prefix. strict_mode downgrades those rejections to warnings.",
+          "default": "",
+          "description": "New function name in PascalCase, verb first: GetPlayerHealth, not get_player_health and not PlayerHealth. An UPPERCASE module prefix is allowed and validated separately (MODULE_GetValue). The quality gate rejects a vague verb carrying fewer than two specifier tokens (ProcessData), a single-token name (Get), a weak-noun-only name (GetInfo). Token-subset similarity to another function within the same module prefix produces only an advisory warning, never a rejection. strict_mode=warn downgrades naming-quality rejections to warnings.",
           "name": "new_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
@@ -6297,6 +6394,14 @@
           "required": false,
           "source": "body",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic multi-function renames: [{address,new_name},...]; uses the same naming gates as single mode",
+          "name": "renames",
+          "required": false,
+          "source": "body",
+          "type": "array"
         }
       ],
       "path": "/rename_function",
@@ -6314,23 +6419,24 @@
             "address",
             "function_address"
           ],
+          "default": "",
           "description": "Address (0x<hex> / <space>:<hex>) or current symbol name to rename. May be omitted when old_name carries the symbol name, which is how the replaced rename_global_variable was called.",
           "name": "target",
-          "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
+          "default": "",
           "description": "The name to apply. A data global should be g_ + Hungarian + descriptor (g_dwPlayerCount); a code label should be snake_case. Convention misses come back as warnings on an otherwise successful write. IMPORTANT: at a CODE address with no defined data, this ADDS a label rather than renaming one — the existing symbol survives and may stay primary, so the listing can still show the old name after a success. Call delete_label on the old name first when you meant to replace it.",
           "name": "new_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
           "default": "auto",
-          "description": "auto | data | global | label | external",
+          "description": "auto | data | global | label | external | namespace | class; namespace/class targets accept qualified names",
           "name": "kind",
           "required": false,
           "source": "body",
@@ -6359,6 +6465,14 @@
           "required": false,
           "source": "body",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic batch [{address,new_name,old_name?},...]; honors kind and existing naming policy",
+          "name": "renames",
+          "required": false,
+          "source": "body",
+          "type": "array"
         }
       ],
       "path": "/rename_symbol",

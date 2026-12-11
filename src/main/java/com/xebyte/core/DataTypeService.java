@@ -883,13 +883,13 @@ public class DataTypeService {
      */
     @McpTool(path = "/apply_data_type", method = "POST", description = "Apply data type at address. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.", category = "datatype", access = ToolAccess.WRITE)
     public Response applyDataType(
-            @Param(value = "address", paramType = "address", source = ParamSource.BODY,
+            @Param(value = "address", paramType = "address", source = ParamSource.BODY, defaultValue = "",
                    description = "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> "
                                + "(e.g., mem:1000, code:ff00). Note: some programs — particularly "
                                + "embedded/microcontroller targets — are not address-space-agnostic; "
                                + "use get_address_spaces to discover spaces before assuming a plain hex "
                                + "address is unambiguous.") Address addr,
-            @Param(value = "type_name", source = ParamSource.BODY,
+            @Param(value = "type_name", source = ParamSource.BODY, defaultValue = "",
                    description = "Type to apply at the address. Any name the resolver understands: a "
                                + "built-in (uint, char *), an existing struct/enum/typedef name, a pointer "
                                + "chain (int**), or array syntax basetype[count] such as dword[10]. Create "
@@ -905,7 +905,14 @@ public class DataTypeService {
             @Param(value = "program", defaultValue = "") Program program,
             @Param(value = "strict_mode", source = ParamSource.BODY, defaultValue = "",
                    description = "Optional per-call override for naming enforcement: 'enforce' / 'warn' / 'off'. Omit to use the project/global setting.")
-                    String strictModeArg) {
+                    String strictModeArg,
+            @Param(value = "items", source = ParamSource.BODY, defaultValue = "[]", description = "Atomic batch [{address,data_type,label?},...]; same type and eviction safeguards as single mode") List<Map<String, String>> items,
+            @Param(value = "label", source = ParamSource.BODY, defaultValue = "", description = "Optional label created in the same transaction") String label) {
+        if (items != null && !items.isEmpty()) {
+            return BatchOperations.run(program, threadingStrategy, "Apply data types", items,
+                item -> applyDataType(batchItemAddress(program, item), item.getOrDefault("type_name", item.get("data_type")), clearExisting,
+                    program, strictModeArg, List.of(), item.get("label")));
+        }
 
         if (addr == null) {
             return Response.err("Address is required");
@@ -1010,6 +1017,7 @@ public class DataTypeService {
 
                     // Apply the data type
                     Data data = listing.createData(addr, dataType);
+                    if (label != null && !label.isBlank()) program.getSymbolTable().createLabel(addr, label, SourceType.USER_DEFINED);
 
                     // Validate size matches expectation
                     int expectedSize = dataType.getLength();
@@ -1047,9 +1055,56 @@ public class DataTypeService {
         }
     }
 
-    
+    private static Address batchItemAddress(Program program, Map<String, String> item) {
+        String text = item.get("address");
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+
+        Address parsed = ServiceUtils.parseAddress(program, text.trim());
+        if (parsed == null) {
+            throw new Refusal(ServiceUtils.getLastParseError());
+        }
+        return parsed;
+    }
 
 
+    @McpTool(path = "/clear_data", method = "POST", description = "Undefine data/code units without changing memory bytes. Without size, clears the entire containing data item. Explicit size clears intersecting code units; their full extents may exceed the requested range. Refuses with type_would_evict when the range would clear a named global.", category = "datatype", access = ToolAccess.DESTRUCTIVE)
+    public Response clearData(
+            @Param(value = "address", source = ParamSource.BODY, paramType = "address", description = "Start address or an address within a data item") Address address,
+            @Param(value = "size", source = ParamSource.BODY, defaultValue = "0", description = "Positive byte count, or 0 to clear the containing data item") int size,
+            @Param(value = "program", defaultValue = "") Program program) {
+        if (size < 0) return Response.err("size must be nonnegative");
+
+        final Address start;
+        final Address end;
+        try {
+            Listing listing = program.getListing();
+            Data containing = size == 0 ? listing.getDataContaining(address) : null;
+            if (containing != null) {
+                start = containing.getMinAddress();
+                end = containing.getMaxAddress();
+            } else {
+                start = address;
+                end = size == 0 ? address : address.addNoWrap(size - 1);
+            }
+        } catch (Exception e) {
+            return Response.err(e.getMessage());
+        }
+
+        // Same gate as set_global and apply_data_type: clearing code units destroys
+        // whole units, so a range inside or over a named global is refused.
+        Response rejected = evictionRejection(program, start, (int) end.subtract(start) + 1,
+            "clear_data", "Clearing this range");
+        if (rejected != null) return rejected;
+
+        try {
+            return threadingStrategy.executeWrite(program, "Clear data", () -> {
+                program.getListing().clearCodeUnits(start, end, false);
+                return Response.ok(JsonHelper.mapOf("status", "success", "start", start.toString(), "end", end.toString()));
+            });
+        } catch (Exception e) { return Response.err(e.getMessage()); }
+    }
 
     /**
      * Delete a data type from the program
@@ -3628,6 +3683,12 @@ public class DataTypeService {
                                       int arrayLength, boolean allowEvict, String typeName) {
         if (type == null || allowEvict) return null;
         int totalLen = arrayLength > 0 ? type.getLength() * arrayLength : type.getLength();
+        return evictionRejection(program, addr, totalLen, typeName, "Applying this type");
+    }
+
+    /** The same gate for a writer that clears {@code totalLen} bytes without applying a type. */
+    static Response evictionRejection(Program program, Address addr, int totalLen,
+                                      String typeName, String action) {
         List<Map<String, Object>> victims = findEvictionVictims(program, addr, totalLen);
         if (victims.isEmpty()) return null;
         return Response.ok(JsonHelper.mapOf(
@@ -3638,7 +3699,7 @@ public class DataTypeService {
                 "type_name", typeName,
                 "total_bytes", totalLen,
                 "would_destroy", victims,
-                "message", "Applying this type would clear " + victims.size()
+                "message", action + " would clear " + victims.size()
                         + " named global(s) out of existence.",
                 "suggestion", evictionSuggestion(program, addr, victims)
         ));
