@@ -163,6 +163,25 @@ public class DataTypeEditingGhidraTest {
         assertNull(dtm.getDataType("/Other/State"));
     }
 
+    /** A type the program has not used yet is still a type: `int` on a fresh import answered "not found". */
+    @Test public void typeSizeKnowsBuiltInTypesTheProgramHasNotUsed() {
+        DataTypeManager dtm = program.getDataTypeManager();
+        assertNull(dtm.getDataType("/int"));
+        int before = dtm.getDataTypeCount(true);
+
+        String details = service.getTypeSize("int", program).toJson();
+        assertTrue(details, details.contains("\"type_name\":\"int\""));
+        assertTrue(details, details.contains("\"size\":4"));
+        assertTrue(service.getTypeSize("char", program).toJson().contains("\"size\":1"));
+        assertTrue(service.getTypeSize("int *", program).toJson().contains("\"size\":4"));
+
+        Response missing = service.getTypeSize("nope_t", program);
+        assertTrue(missing.toJson(), missing instanceof Response.Err);
+        assertTrue(missing.toJson(), missing.toJson().contains("Data type not found: nope_t"));
+        // A read-only tool: looking a type up must not store it.
+        assertEquals(before, dtm.getDataTypeCount(true));
+    }
+
     @Test public void enumArrayInputUnionDetailsAndKindSearch() {
         ok(service.createEnum("Mode", "[{\"name\":\"MODE_A\",\"value\":1}]", 4, program, "/Types"));
         ok(service.createUnion("U", "[{\"name\":\"bytes\",\"type\":\"uchar[4]\"},{\"name\":\"number\",\"type\":\"uint\"}]", program, "/Types"));

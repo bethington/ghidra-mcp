@@ -217,6 +217,12 @@ public class DataTypeService {
 
         DataTypeManager dtm = program.getDataTypeManager();
         DataType dataType = ServiceUtils.findDataTypeByNameInAllCategories(dtm, typeName);
+        // The program's manager holds only the types the program already uses, so a
+        // freshly imported binary has no `int` or `char` in it. Fall back to the
+        // resolver the type-applying tools use; it builds the type without storing it.
+        if (dataType == null) {
+            dataType = ServiceUtils.resolveDataType(dtm, typeName);
+        }
 
         if (dataType == null) {
             return Response.err("Data type not found: " + typeName);
