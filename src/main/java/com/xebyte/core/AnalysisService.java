@@ -638,8 +638,8 @@ public class AnalysisService {
 
             for (int i = 0; i < bytesRead; i++) {
                 if (i > 0 && i % 16 == 0) {
-                    hexDump.append("\\n");
-                    asciiRepr.append("\\n");
+                    hexDump.append("\n");
+                    asciiRepr.append("\n");
                 }
 
                 hexDump.append(String.format("%02X ", bytes[i] & 0xFF));

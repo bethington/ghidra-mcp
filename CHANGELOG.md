@@ -132,6 +132,13 @@ paths, so the retry keeps running until the server reports tools.
 Facade mode is unchanged: it caches a nonempty schema and registers
 nothing by design, and that still counts as connected.
 
+### Fixed: `inspect_memory_content` breaks its rows with a real newline
+
+- `hex_dump` and `ascii_repr` separated their 16-byte rows with the two
+  characters backslash and `n`, so a client read `4F \n4E` in the dump and
+  could not tell a row break from the bytes `5C 6E`. The rows are now separated
+  by a newline. The recorded conformance snapshot is updated to match.
+
 ### Fixed — OpenCode MCP connection stability
 
 - Bound serialized MCP responses to 8 MiB, including JSON escaping and UTF-8
