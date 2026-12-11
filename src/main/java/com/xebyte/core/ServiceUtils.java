@@ -271,23 +271,37 @@ public final class ServiceUtils {
             throw new IllegalArgumentException("No number provided");
         }
 
+        // A shift by size * 8 wraps at 64 bits, so 16 bytes masked every value to 0 and
+        // reported that as the answer; 0 and negatives died in String.format instead.
+        if (size < 1 || size > 8) {
+            throw new IllegalArgumentException("size must be between 1 and 8 bytes, got " + size);
+        }
+
         try {
             long value;
             String inputType;
 
+            // A leading minus is a two's-complement value at the requested size (-8 is a
+            // stack offset as often as 0xFFFFFFF8 is), so parse the magnitude and negate.
+            boolean negative = text.startsWith("-");
+            String digits = negative ? text.substring(1) : text;
+
             // Determine input format and parse
-            if (text.startsWith("0x") || text.startsWith("0X")) {
-                value = Long.parseUnsignedLong(text.substring(2), 16);
+            if (digits.startsWith("0x") || digits.startsWith("0X")) {
+                value = Long.parseUnsignedLong(digits.substring(2), 16);
                 inputType = "hexadecimal";
-            } else if (text.startsWith("0b") || text.startsWith("0B")) {
-                value = Long.parseUnsignedLong(text.substring(2), 2);
+            } else if (digits.startsWith("0b") || digits.startsWith("0B")) {
+                value = Long.parseUnsignedLong(digits.substring(2), 2);
                 inputType = "binary";
-            } else if (text.startsWith("0") && text.length() > 1 && text.matches("0[0-7]+")) {
-                value = Long.parseUnsignedLong(text, 8);
+            } else if (digits.startsWith("0") && digits.length() > 1 && digits.matches("0[0-7]+")) {
+                value = Long.parseUnsignedLong(digits, 8);
                 inputType = "octal";
             } else {
-                value = Long.parseUnsignedLong(text);
+                value = Long.parseUnsignedLong(digits);
                 inputType = "decimal";
+            }
+            if (negative) {
+                value = -value;
             }
 
             // Handle different sizes with proper masking
