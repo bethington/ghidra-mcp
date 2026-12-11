@@ -114,6 +114,8 @@ ENDPOINT_TIER: dict[str, InvalidationTier] = {
     "/remove_stack_depth_change": InvalidationTier.LOCAL,
     "/set_call_site_prototype": InvalidationTier.LOCAL,
     "/adjust_pointer_offset": InvalidationTier.LOCAL,
+    # A split re-types and renames one decompiler variable of the function it acts in.
+    "/split_variable": InvalidationTier.LOCAL,
     # --- CALLERS: signature/name visible at call sites ---
     "/rename_function": InvalidationTier.CALLERS,
     "/rename_symbol": InvalidationTier.CALLERS,

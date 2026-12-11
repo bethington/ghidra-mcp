@@ -1,7 +1,7 @@
 {
   "version": "7.1.0",
   "description": "GhidraMCP REST API Endpoint Specification",
-  "total_endpoints": 228,
+  "total_endpoints": 230,
   "categories": {
     "analysis": "Completeness analysis, control flow, similarity, memory inspection",
     "comment": "Plate, decompiler, disassembly and repeatable comments",
@@ -2090,6 +2090,21 @@
       "description": "Get valid data type names"
     },
     {
+      "path": "/get_variable_instances",
+      "method": "GET",
+      "category": "function",
+      "params": [
+        "function_address",
+        "variable_name",
+        "program"
+      ],
+      "servers": [
+        "gui",
+        "headless"
+      ],
+      "description": "List the merge groups of a decompiled local variable: the separately-assignable parts the decompiler speculatively joined under one name, each with the instruction addresses that define and use it. Use it to decide whether a variable should be split and where, then pass a merge_group or one of its addresses to split_variable. A variable with a single merge group cannot be split."
+    },
+    {
       "path": "/get_xrefs_from",
       "method": "GET",
       "category": "xref",
@@ -3502,6 +3517,24 @@
         "headless"
       ],
       "description": "Set types and names for multiple variables in a single transaction. Named-variable types are applied before renames. Stack-local names are validated for naming syntax; Hungarian prefix/type mismatches produce warnings. Create stack locals using a Stack[-0x8] key and {name,type,create:true,replace:false}. replace:true replaces overlapping locals after validation. Stack operations are local-only: intervals entering the parameter region or overlapping parameters are refused, even in empty slots. Mixed stack/named batches roll back entirely on any named type, rename, or decompilation error. On programs with multiple address spaces, prefix addresses with the space name."
+    },
+    {
+      "path": "/split_variable",
+      "method": "POST",
+      "category": "function",
+      "params": [
+        "function_address",
+        "variable_name",
+        "new_name",
+        "instruction_address",
+        "merge_group",
+        "program"
+      ],
+      "servers": [
+        "gui",
+        "headless"
+      ],
+      "description": "Split one instance of a decompiled local out into its own variable, the decompiler's 'Split Out As New Variable'. Use it when the decompiler reused one name for unrelated values that share a register or stack slot. Identify the part to split by an instruction address that defines or uses it (instruction_address) and/or a merge_group from get_variable_instances. The new variable gets new_name and a locked type."
     },
     {
       "path": "/suggest_field_names",

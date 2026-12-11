@@ -22,6 +22,10 @@ public class DatatypeMcpToolsEndpointsOfflineTest extends TestCase {
     static {
         EXPECTED.put("/adjust_pointer_offset",
             new Expected("POST", "function", "function_address", "variable_name", "base_type", "component_offset", "name", "program"));
+        EXPECTED.put("/split_variable",
+            new Expected("POST", "function", "function_address", "variable_name", "new_name", "instruction_address", "merge_group", "program"));
+        EXPECTED.put("/get_variable_instances",
+            new Expected("GET", "function", "function_address", "variable_name", "program"));
         EXPECTED.put("/set_function_this_type",
             new Expected("POST", "function", "function_address", "this_type", "program"));
         // set_local_variable_type / set_parameter_type / set_decompiler_variable_type
