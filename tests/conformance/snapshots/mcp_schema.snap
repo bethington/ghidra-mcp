@@ -132,22 +132,24 @@
           "type": "string"
         },
         {
+          "default": "",
           "description": "Name for the new field. The project's Hungarian prefix is applied automatically from field_type, so the stored name can differ from what you send — the response reports the name actually used, and remove_struct_field accepts either form.",
           "name": "field_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
+          "default": "",
           "description": "Type of the new field, resolved recursively (pointer chains, array syntax such as dword[8], existing struct/enum names).",
           "name": "field_type",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
           "default": "-1",
-          "description": "BYTE offset to place the field at. -1 (the default) appends to the end. A non-negative offset OVERWRITES whatever occupies that range rather than shifting later fields, and grows the struct when it lies at or past the current end.",
+          "description": "BYTE offset to place the field at. -1 (the default) appends to the end. A non-negative offset reuses padding without shifting later fields; defined fields require overwrite=true. It grows the struct when past the current end.",
           "name": "offset",
           "required": false,
           "source": "body",
@@ -160,6 +162,22 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Bulk additions: name, type and optional offset, size, comment; atomic rollback on any failure",
+          "name": "fields",
+          "required": false,
+          "source": "body",
+          "type": "json"
+        },
+        {
+          "default": "false",
+          "description": "Allow replacing defined fields; undefined padding is reusable",
+          "name": "overwrite",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
         }
       ],
       "path": "/add_struct_field",
@@ -1820,7 +1838,7 @@
           "type": "string"
         },
         {
-          "description": "JSON object mapping member name to integer value, e.g. { \"UNIT_PLAYER\": 0, \"UNIT_MONSTER\": 1}. Values may be numbers, decimal strings, or 0x-prefixed hex strings; floats and non-numeric strings are rejected. Member names are checked for UPPERCASE_SNAKE_CASE and any complaint comes back as a warning, not a failure.",
+          "description": "JSON object mapping member name to integer value, e.g. { \"UNIT_PLAYER\": 0, \"UNIT_MONSTER\": 1}. Values may be numbers, decimal strings, or 0x-prefixed hex strings; also accepts [{name,value},...]. Floats and non-numeric strings are rejected. Member names are checked for UPPERCASE_SNAKE_CASE and any complaint comes back as a warning, not a failure.",
           "name": "values",
           "required": true,
           "source": "body",
@@ -1840,6 +1858,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the new enumeration",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -1931,18 +1957,20 @@
           "type": "string"
         },
         {
-          "description": "Return type, resolved recursively (pointer chains, arrays, struct names). Required — pass `void` for no return value.",
+          "default": "void",
+          "description": "Return type, resolved recursively (pointer chains, arrays, struct names). Defaults to void.",
           "name": "return_type",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
-          "description": "JSON array of parameter objects, e.g. [{ \"name\":\"dwId\", \"type\":\"uint\"},{ \"name\":\"pUnit\", \"type\":\"void *\"}]. Only the TYPES are used: parameter names are discarded and the created signature has unnamed arguments. Parsing is a plain comma/colon split, so a type containing a comma or a colon does not survive it, and a parameter whose type cannot be resolved is dropped silently.",
+          "default": "[]",
+          "description": "JSON array of parameter objects, e.g. [{ \"name\":\"dwId\", \"type\":\"uint\"},{ \"name\":\"pUnit\", \"type\":\"void *\"}]. Names and types are preserved. Invalid types fail and roll back the whole update. Empty array clears arguments on an existing definition.",
           "name": "parameters",
-          "required": true,
+          "required": false,
           "source": "body",
-          "type": "string"
+          "type": "json"
         },
         {
           "default": "",
@@ -1950,6 +1978,22 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Optional convention for the reusable signature",
+          "name": "calling_convention",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the reusable function definition",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -2187,7 +2231,7 @@
           "type": "string"
         },
         {
-          "description": "JSON array of field objects. Required keys: name, type. Optional key: offset as a decimal byte offset. Alternate keys are accepted: field_name/fieldName, field_type/fieldType/data_type/dataType, field_offset/fieldOffset/off. Example: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]",
+          "description": "JSON array of fields with name and type, optional decimal/hex offset, size and comment. size cannot stretch a fixed-size type; use arrays. Alternate field_name/fieldName, field_type/fieldType/data_type/dataType, field_offset/fieldOffset/off keys are accepted. Example: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]",
           "name": "fields",
           "required": true,
           "source": "body",
@@ -2207,6 +2251,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the new structure, e.g. /VTables",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -2228,7 +2280,7 @@
           "type": "string"
         },
         {
-          "description": "JSON array of member objects, same shape as create_struct: required keys name and type; field_name/fieldName and field_type/fieldType/data_type/dataType are accepted as alternates. Any offset key is IGNORED — union members all start at 0. A member whose type cannot be resolved is skipped and reported under fields_skipped instead of failing the call. Names get the project's Hungarian prefix applied automatically.",
+          "description": "JSON array of member objects, same shape as create_struct: required keys name and type; field_name/fieldName and field_type/fieldType/data_type/dataType are accepted as alternates. Any offset key is IGNORED — union members all start at 0. Invalid member types fail the whole transaction. Optional size must match a fixed type's natural size; comment is preserved. Names get the project's Hungarian prefix applied automatically.",
           "name": "fields",
           "required": true,
           "source": "body",
@@ -2240,6 +2292,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the new union",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -2866,12 +2926,12 @@
     {
       "category": "datatype",
       "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
-      "description": "Delete a data type by name. Fails if the type is referenced; use resolve_duplicate_type first to remove unused /Demangler 1-byte stubs when a full type exists.",
+      "description": "Delete a data type by name. Reports referencing types and applied locations and refuses deletion unless force=true. Use resolve_duplicate_type for unused demangler stubs.",
       "destructive": true,
       "method": "POST",
       "params": [
         {
-          "description": "Simple name of the type to delete, matched across every category (no /path prefix needed). Deletion fails while anything still references the type.",
+          "description": "Type to delete: a category-qualified path (/Types/State) or a simple name. A simple name is matched across every category and is refused with the candidate paths when more than one category holds it. Deletion fails while anything still references the type unless force=true.",
           "name": "type_name",
           "required": true,
           "source": "body",
@@ -2892,6 +2952,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "false",
+          "description": "Explicitly allow deleting a referenced/applied type",
+          "name": "force",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
         }
       ],
       "path": "/delete_data_type",
@@ -5630,7 +5698,7 @@
     {
       "category": "listing",
       "category_description": "Enumerate functions, strings, segments, imports, exports, namespaces, classes, data items",
-      "description": "List defined strings with optional filter",
+      "description": "List top-level defined strings with optional substring filter and minimum length filter (min_length, default 4, with >=80% printable ASCII quality check). Iterates top-level defined data only (does not descend into nested struct fields).",
       "destructive": false,
       "method": "GET",
       "params": [
@@ -5657,6 +5725,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "4",
+          "description": "Minimum length in CHARACTERS of decoded text (not bytes on disk). Default 4 drops one- to three-character fragments; pass 1 to include short strings or 0 for no length limit. Still applies the >=80% printable ASCII quality check.",
+          "name": "min_length",
+          "required": false,
+          "source": "query",
+          "type": "integer"
         },
         {
           "default": "",
@@ -6300,7 +6376,7 @@
           "type": "string"
         },
         {
-          "description": "Field to remove. Matched exactly first, then by Hungarian stem, so the name you originally sent still works after auto-prefixing changed it.",
+          "description": "Field to remove, or hex offset / offset:N. Matched exactly first, then by Hungarian stem, so the name you originally sent still works after auto-prefixing changed it.",
           "name": "field_name",
           "required": true,
           "source": "body",
@@ -6313,6 +6389,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "false",
+          "description": "Shift later fields and shrink; otherwise clear to undefined preserving offsets (packed structures always repack)",
+          "name": "shrink",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
         }
       ],
       "path": "/remove_struct_field",
@@ -7325,21 +7409,22 @@
     {
       "category": "comment",
       "category_description": "Set/get plate, decompiler, disassembly, repeatable comments",
-      "description": "Set a listing comment of a given kind at ANY address (data or code). type = plate|pre|eol|post|repeatable (aliases: decompiler=pre, disassembly=eol). Plate writes surface structural warnings and flush the decompiler cache. Symmetric writer for get_comment; replaces the former set_plate_comment / set_decompiler_comment / set_disassembly_comment.",
+      "description": "Set a listing comment at ANY address (data or code), or a structure data type's description. type = plate|pre|eol|post|repeatable|struct (aliases: decompiler=pre, disassembly=eol). For type=struct, pass struct_name instead of address; comment is the description text, and an empty string clears it without changing fields or layout. Read structure descriptions with get_struct_layout, listing comments with get_comment. Plate writes surface structural warnings and flush the decompiler cache.",
       "destructive": false,
       "method": "POST",
       "params": [
         {
-          "description": "Address in the program (data or code). 0x<hex> or <space>:<hex>.",
+          "default": "",
+          "description": "Address in the program (data or code). 0x<hex> or <space>:<hex>. Required unless type=struct.",
           "name": "address",
           "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
           "allow_empty": true,
-          "description": "Comment text. An empty string clears this comment kind at the address.",
+          "description": "Comment text, or structure description for type=struct. An empty string clears it.",
           "name": "comment",
           "required": true,
           "source": "body",
@@ -7347,7 +7432,7 @@
         },
         {
           "default": "plate",
-          "description": "Comment kind: plate | pre | eol | post | repeatable (default plate)",
+          "description": "Comment kind: plate | pre | eol | post | repeatable | struct (default plate)",
           "name": "type",
           "required": false,
           "source": "body",
@@ -7359,6 +7444,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Required for type=struct: existing structure name or full category path, e.g. /Types/MyStruct. Address is ignored in this mode.",
+          "name": "struct_name",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],

@@ -294,6 +294,11 @@ Ghidra HTTP endpoint: `http://127.0.0.1:8089`
    python -m tools.gen_readme_api_reference --write  # README API Reference
    ```
 
+   Then re-record `tests/conformance/snapshots/mcp_schema.snap`:
+   `RecordedSchemaSnapshotTest` compares it with the scanner for every tool, and
+   when it fails it writes the current schema to `build/mcp_schema.snap`. Copy
+   that over the recording (it is stored CRLF; do not normalise it).
+
 **Which server will serve it is decided by the service class you picked**, not by
 the annotation. The GUI plugin and the headless server each build their own
 `AnnotationScanner` from a different service list, so a tool on `DebuggerService`
