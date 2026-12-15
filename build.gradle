@@ -110,6 +110,10 @@ test {
     // source set, so without this a script-only change left :test UP-TO-DATE
     // and a broken script reported BUILD SUCCESSFUL.
     inputs.dir('ghidra_scripts').withPropertyName('ghidraScripts')
+    // Same trap: offline tests compare these recordings with the scanner, so an
+    // edit to a recording alone has to rerun them.
+    inputs.files('tests/endpoints.json', 'tests/conformance/snapshots/mcp_schema.snap')
+        .withPropertyName('recordedContracts')
     // Mirrors the surefire systemPropertyVariables in pom.xml. The offline
     // source-reading tests resolve the repo through
     // com.xebyte.offline.ProjectSource, which can find the root by itself but

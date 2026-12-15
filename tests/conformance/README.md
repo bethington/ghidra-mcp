@@ -85,18 +85,18 @@ are empty), and one name meaning different things in different tools (`pattern`
 is a type name for `/find_data_types`, a hex byte string for
 `/search_byte_patterns`).
 
-### `mcp_schema.snap` records a JAR, not a branch
+### `mcp_schema.snap` follows the source tree
 
-That snapshot stores the whole tool surface — every category, description and
-per-parameter description string. It is therefore only as current as the
-**deployed** plugin, which is usually behind `dev`, and refreshing it from a
-stale deploy re-blesses whatever that build got wrong.
+That snapshot stores the whole tool surface: every category, description and
+per-parameter description string. Unlike the others, it does not need a live
+server. `RecordedSchemaSnapshotTest` builds the GUI server's schema from the
+source tree and compares it for every tool, so a PR that changes an annotation
+re-records the snapshot in the same PR: run the test, then copy the
+`build/mcp_schema.snap` it writes over the recording. Keep the CRLF line endings.
 
-Refresh it only from a server running a JAR built from the tree you intend the
-snapshot to describe. In practice: merge the annotation-touching PRs, deploy,
-then re-record. Re-recording before that produces a confidently wrong golden —
-`get_version.endpoint_count` and the live `count` are the cheap check that the
-deployed build is the one you think it is.
+`--update-snapshots` records whatever the **deployed** plugin serves, which is
+usually behind `dev`. If it rewrites this file from a stale deploy, the test
+fails; restore the file rather than committing it.
 
 ## Normalization, and why it matters more than it looks
 
