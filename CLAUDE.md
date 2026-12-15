@@ -4,7 +4,7 @@
 
 MCP server bridging Ghidra reverse engineering with AI tools. 227 MCP tools for binary analysis.
 
-- **Package**: `com.xebyte` | **Version**: 7.1.0 | **Java**: 25 LTS | **Ghidra**: 12.2
+- **Package**: `com.xebyte` | **Version**: 7.2.0 | **Java**: 25 LTS | **Ghidra**: 12.2
 
 ## Boil the ocean
 
