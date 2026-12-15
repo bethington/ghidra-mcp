@@ -25,7 +25,7 @@ import os
 from unittest.mock import patch
 
 import pytest
-from mcp.shared.memory import create_connected_server_and_client_session
+from mcp import Client
 
 import bridge_mcp_ghidra as bridge
 from bridge_mcp_ghidra import config, connect, discovery, dispatch, registry, server, state, transport
@@ -78,12 +78,14 @@ def _info(project):
 
 
 async def _call_tool(name, arguments):
-    async with create_connected_server_and_client_session(server.mcp._mcp_server) as client:
+    # mode="legacy" drives the real JSON-RPC handshake path, so the bridge's
+    # middleware and error-text wrapper are exercised exactly as a client sees them.
+    async with Client(server.mcp, mode="legacy", cache=None) as client:
         result = await client.call_tool(name, arguments)
-        return result.isError, result.content[0].text
+        return result.is_error, result.content[0].text
 
 
-def test_no_match_is_an_mcp_tool_error_through_fastmcp():
+def test_no_match_is_an_mcp_tool_error_through_mcpserver():
     """The exact shape #652 reported: one UDS instance, a project that matches nothing."""
     one = [{"project": "ErrorFlagFixture", "socket": "/tmp/ghidra-1.sock", "pid": 1}]
     with (
@@ -101,7 +103,7 @@ def test_no_match_is_an_mcp_tool_error_through_fastmcp():
     assert state._transport_mode == "none"
 
 
-def test_successful_selection_stays_a_non_error_through_fastmcp():
+def test_successful_selection_stays_a_non_error_through_mcpserver():
     """The control: fixing the error flag must not flag a successful selection."""
     one = [{"project": "ErrorFlagFixture", "socket": "/tmp/ghidra-1.sock", "pid": 1}]
     with (
@@ -118,7 +120,7 @@ def test_successful_selection_stays_a_non_error_through_fastmcp():
     assert payload["project"] == "ErrorFlagFixture"
 
 
-def test_project_mismatch_on_configured_url_is_an_mcp_tool_error_through_fastmcp():
+def test_project_mismatch_on_configured_url_is_an_mcp_tool_error_through_mcpserver():
     """#655 through the protocol: the refusal is isError, not connected: true."""
     os.environ["GHIDRA_MCP_URL"] = CONFIGURED_URL
     with (

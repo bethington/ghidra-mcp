@@ -1,6 +1,6 @@
 """connect_instance's blocking body: pick an instance for a project and connect to it.
 
-Every failure raises ``dispatch.GhidraToolError`` so FastMCP marks the result
+Every failure raises ``dispatch.GhidraToolError`` so MCPServer marks the result
 ``isError`` (#652). Returning the error dict as a successful result made a
 refused selection indistinguishable from a successful one at the protocol
 level: a client branching on ``isError`` saw ``connect_instance(project=X)``

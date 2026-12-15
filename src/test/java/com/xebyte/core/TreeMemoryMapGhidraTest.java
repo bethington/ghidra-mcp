@@ -83,7 +83,7 @@ public class TreeMemoryMapGhidraTest {
         registry.clearForTests();
         registry.setThreadingStrategyIfAbsent(threading);
         tmp = Files.createTempDirectory("tree-memory-map");
-        builder = new ProgramBuilder("memmap", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("memmap", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x1000);
         builder.createMemory(".data", "0x3000", 0x100);

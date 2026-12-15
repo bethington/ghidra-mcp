@@ -22,13 +22,18 @@
 >
 > If Ghidra MCP saves you time, consider [sponsoring the project](https://github.com/sponsors/bethington). One-time and recurring support both help fund compatibility updates, production hardening, docs, and new tooling.
 
-A production-ready Model Context Protocol (MCP) server that bridges Ghidra's powerful reverse engineering capabilities with modern AI tools and automation frameworks. **219 MCP tools**, battle-tested AI workflows, and the most comprehensive Ghidra-MCP integration available — now including P-code emulation, live debugger integration, and PCode-graph data flow analysis.
+A production-ready Model Context Protocol (MCP) server that bridges Ghidra's powerful reverse engineering capabilities with modern AI tools and automation frameworks. **227 MCP tools**, battle-tested AI workflows, and the most comprehensive Ghidra-MCP integration available — now including P-code emulation, live debugger integration, and PCode-graph data flow analysis.
 
 ## Quickstart: install a release (no clone, no build)
 
 Every [release](https://github.com/bethington/ghidra-mcp/releases) ships the two
 pieces you need: the Ghidra extension (`GhidraMCP-<version>.zip`) and the MCP
 bridge (`ghidra_mcp_bridge-<version>-py3-none-any.whl`).
+
+> **You need both.** The extension serves HTTP from inside Ghidra; the bridge is
+> the MCP server your AI client talks to. The bridge is current and supported.
+> There is no native MCP server yet: one that needs no bridge is planned in
+> [#114](https://github.com/bethington/ghidra-mcp/issues/114) and has not shipped.
 
 1. **Install the prerequisites:** [Ghidra 12.2](https://github.com/NationalSecurityAgency/ghidra/releases),
    Java 25 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
@@ -41,13 +46,13 @@ bridge (`ghidra_mcp_bridge-<version>-py3-none-any.whl`).
 
    ```bash
    curl http://127.0.0.1:8089/check_connection
-   # {"status": "ok", "server_kind": "gui", "version": "7.0.0"}
+   # {"status": "ok", "server_kind": "gui", "version": "7.2.0"}
    ```
 
 4. **Install the bridge** (copy the wheel's link from the same release page):
 
    ```bash
-   uv tool install https://github.com/bethington/ghidra-mcp/releases/download/v7.0.0/ghidra_mcp_bridge-7.0.0-py3-none-any.whl
+   uv tool install https://github.com/bethington/ghidra-mcp/releases/download/v7.2.0/ghidra_mcp_bridge-7.2.0-py3-none-any.whl
    ```
 
 5. **Point your MCP client at it**, using the absolute path (`which
@@ -79,7 +84,7 @@ API.
 
 Most Ghidra MCP implementations give you a handful of read-only tools and call it a day. This project is different — it was built by a reverse engineer who uses it daily on real binaries, not as a demo.
 
-- **219 MCP tools** — 3x more than any competing implementation. Not just read operations — full write access for renaming, typing, commenting, structure creation, script execution, P-code emulation, and live debugging.
+- **227 MCP tools** — 3x more than any competing implementation. Not just read operations — full write access for renaming, typing, commenting, structure creation, script execution, P-code emulation, and live debugging.
 - **Battle-tested AI workflows** — Proven documentation workflows (V5) refined across hundreds of functions. Includes step-by-step prompts, Hungarian notation reference, batch processing guides, and orphaned code discovery.
 - **Production-grade reliability** — Atomic transactions, batch operations (93% API call reduction), configurable timeouts, and graceful error handling. No silent failures.
 - **Cross-binary documentation transfer** — SHA-256 function hash matching propagates documentation across binary versions automatically. Document once, apply everywhere.
@@ -110,7 +115,7 @@ v5.0 moves conventions from "things to remember" into the tool layer, where they
 ### Core MCP Integration
 
 - **Full MCP Compatibility** — Complete implementation of Model Context Protocol
-- **219 MCP tools** — Comprehensive API surface covering every aspect of binary analysis
+- **227 MCP tools** — Comprehensive API surface covering every aspect of binary analysis
 - **Production-Ready Reliability** — Atomic transactions, batch operations, configurable timeouts
 - **Real-time Analysis** — Live integration with Ghidra's analysis engine
 
@@ -163,7 +168,7 @@ for you.
 
 - **Java 25 LTS** (OpenJDK recommended)
 - **Apache Maven 3.9+** for the `python -m tools.setup` commands below (Maven is their default backend). Not needed if you build with the committed Gradle wrapper instead — see step 6
-- **Ghidra 12.2** (or compatible version)
+- **Ghidra 12.2**
 - **Python 3.10+** with [uv](https://docs.astral.sh/uv/) (recommended) or pip + venv
 
 > Shared Ghidra Server users: Ghidra 12.2 clients enforce TLS server
@@ -271,7 +276,7 @@ for you.
 2. **Install system prerequisites** (if not already installed):
 
    ```bash
-   sudo apt update && sudo apt install -y openjdk-21-jdk maven python3 python3-pip python3-venv curl jq unzip
+   sudo apt update && sudo apt install -y openjdk-25-jdk maven python3 python3-pip python3-venv curl jq unzip
    ```
 
    > **Debian/Kali/Ubuntu 23.04+ note (PEP 668):** these distros mark the system
@@ -523,7 +528,7 @@ be used to relay it.
 
 #### Lazy tool loading is the default (issue #440)
 
-Advertising all 220 endpoints in a single `tools/list` is over a hard limit for
+Advertising all 228 endpoints in a single `tools/list` is over a hard limit for
 at least one major provider. Gemini compiles function declarations into a
 constrained-decoding state machine and rejects the whole request before any tool
 is ever called:
@@ -535,7 +540,7 @@ The specified schema produces a constraint that has too many states for serving
 
 That is not a degradation, it is an outright break, and no client-side setting
 could work around a server that only ever offered the full set. So the bridge
-now loads `listing,function,program` (70 endpoints plus the 8 static tools) on
+now loads `listing,function,program` (77 endpoints plus the 8 static tools) on
 connect and registers the rest on demand.
 
 **If your client ignores `tools/list_changed`** it will not notice tools that
@@ -712,7 +717,7 @@ Screenshots of every step: [docs/INSTALL_GUI.md](docs/INSTALL_GUI.md).
 ```bash
 # Quick health check
 curl http://127.0.0.1:8089/check_connection
-# Expected: {"status": "ok", "server_kind": "gui", "version": "7.0.0", "program": "<name>"}
+# Expected: {"status": "ok", "server_kind": "gui", "version": "7.2.0", "program": "<name>"}
 # ("program" appears only while a program is current)
 
 # Fuller health: build details, uptime, open program count, HTTP pool, memory
@@ -975,7 +980,7 @@ write the path with forward slashes.
 
 ## 📊 Production Performance
 
-- **MCP Tools**: 219 tools fully implemented (the whole catalog; the GUI plugin serves 216 of them and the headless server 201)
+- **MCP Tools**: 227 tools fully implemented (the whole catalog; the GUI plugin serves 224 of them and the headless server 209)
 - **Speed**: Sub-second response for most operations
 - **Efficiency**: 93% reduction in API calls via batch operations
 - **Reliability**: Atomic transactions with all-or-nothing semantics
@@ -986,9 +991,9 @@ write the path with forward slashes.
 
 <!-- BEGIN GENERATED API REFERENCE (tools/gen_readme_api_reference.py) -->
 
-219 MCP tools backed by HTTP endpoints, grouped by catalog category. Generated from [tests/endpoints.json](tests/endpoints.json) by `python -m tools.gen_readme_api_reference --write`; the live schema at `/mcp/schema` is authoritative at runtime. Usage patterns: [docs/prompts/TOOL_USAGE_GUIDE.md](docs/prompts/TOOL_USAGE_GUIDE.md).
+227 MCP tools backed by HTTP endpoints, grouped by catalog category. Generated from [tests/endpoints.json](tests/endpoints.json) by `python -m tools.gen_readme_api_reference --write`; the live schema at `/mcp/schema` is authoritative at runtime. Usage patterns: [docs/prompts/TOOL_USAGE_GUIDE.md](docs/prompts/TOOL_USAGE_GUIDE.md).
 
-196 of these are served by both the GUI plugin and the standalone headless server. The rest are marked **(GUI only)** (19) or **(headless only)** (4) — calling one against the other server returns a 404, not an error message. See `python -m tools.audit_server_scope` for how the split is derived.
+204 of these are served by both the GUI plugin and the standalone headless server. The rest are marked **(GUI only)** (19) or **(headless only)** (4) — calling one against the other server returns a 404, not an error message. See `python -m tools.audit_server_scope` for how the split is derived.
 
 ### Program & Session Management
 
@@ -1061,7 +1066,7 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 - `list_globals` - List global variables
 - `list_program_items` - List one kind of program inventory with pagination
 - `list_shadowed_globals` - List named global DATA symbols that have NO type of their own because a larger data unit starting at an earlier address covers them
-- `list_strings` - List defined strings
+- `list_strings` - List top-level defined strings with optional substring filter and minimum length filter (min_length, default 4, with >=80% printable ASCII quality check)
 - `search_strings` - Search defined strings by a regex/substring pattern
 - `set_equate` - Apply, remove or rename equates
 
@@ -1072,6 +1077,7 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 ### Functions: Decompile, Rename, Prototypes & Variables
 
 - `add_function_tag` - Attach tags to ONE function (function + tags) OR MANY in one transaction (assignments=[{function,tags}, ...])
+- `adjust_pointer_offset` - Apply Ghidra's Adjust Pointer Offset using a pointer typedef with a component offset, enabling ADJ() decompilation
 - `batch_rename_function_components` - Batch rename function components
 - `clear_flow_and_repair` - Run Ghidra's GUI 'Clear Flow and Repair' action on a seed range: clears instruction flow reachable from the seed, then repairs function bodies and re-disassembles retained flow (ClearFlowAndRepairCmd with clear_data=false, clear_labels=false, repair=true)
 - `clear_instruction_flow_override` - Clear flow override
@@ -1081,16 +1087,22 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 - `disassemble_bytes` - Disassemble byte range
 - `disassemble_function` - Disassemble function
 - `force_decompile` - Force fresh decompilation (output stamped with language_id + variant; optional variant= is checked against the loaded one)
+- `get_call_site_prototype` - Read a localized prototype override at an exact direct/indirect CALL instruction, not the callee entry or its normal signature
 - `get_functions` - Everything about one or many functions in a single call
+- `get_stack_depth_change` - Read an explicit instruction stack-depth override, not inferred depth or callee stack purge
 - `list_class_members` - List the member functions of a C++ class
 - `list_function_tags` - List all program-wide function tag definitions with their use counts
 - `remove_function_tag` - Detach one or more tags from a function
+- `remove_stack_depth_change` - Remove an explicit stack-depth override, restoring inferred behavior
 - `rename_function` - Rename function by name
 - `rename_variables` - Batch rename variables
+- `set_call_site_prototype` - Set/replace a prototype override for ONE direct or indirect CALL
+- `set_function_calling_convention` - Change only a function's calling convention at its exact entry address
 - `set_function_no_return` - Set no-return attribute
 - `set_function_prototype` - Set function prototype (return type, param types, calling convention)
 - `set_function_tag_comment` - Update the comment/description on an existing program-wide function tag
 - `set_function_this_type` - Set the decompiler/database type of the implicit 'this' pointer (ECX on x86 __thiscall/__fastcall)
+- `set_stack_depth_change` - Set an explicit signed 32-bit stack-pointer byte delta at an exact instruction address
 - `set_variable_storage` - Set variable storage
 - `set_variable_type` - Set the data type of a function variable (local OR parameter) by name at the decompiler (high-level) layer
 - `set_variables` - Set types and names for multiple variables in a single transaction
@@ -1122,6 +1134,7 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 - `apply_data_type` - Apply data type
 - `audit_global` - Audit a global variable's documentation state
 - `audit_globals_in_function` - Audit every global variable referenced from within a function in one call
+- `clear_data` - Undefine data/code units without changing memory bytes
 - `clone_data_type` - Clone data type
 - `create_data_type_category` - Create data type category
 - `create_derived_type` - Create a type built on another: a typedef alias, an array or a pointer
@@ -1154,7 +1167,7 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 - `batch_set_comments` - Set multiple comments
 - `clear_function_comments` - Clear all comments for a function
 - `get_comment` - Get listing comments (plate/pre/eol/post/repeatable) at ANY address, including data addresses (works on functions and data globals alike), for ONE address (address=) or MANY in one call (addresses=a,b,c)
-- `set_comment` - Set a listing comment of a given kind (plate/pre/eol/post/repeatable) at ANY address, including data addresses
+- `set_comment` - Set a listing comment at ANY address (data or code), or a structure data type's description
 
 ### Analysis
 
@@ -1302,12 +1315,9 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 ### Components
 
-- **python/bridge_mcp_ghidra/** — Python MCP server package (ships as the `ghidra-mcp-bridge` wheel; `bridge-mcp-ghidra` console script) that translates MCP protocol to HTTP calls (220 catalog entries)
-- **GhidraMCP.jar** — Ghidra plugin that exposes analysis capabilities via HTTP (216 endpoints)
-- **GhidraMCPHeadlessServer** — Standalone headless server — 201 endpoints, no GUI required
-- **python/bridge_mcp_ghidra/** — Python MCP server package (ships as the `ghidra-mcp-bridge` wheel; `bridge-mcp-ghidra` console script) that translates MCP protocol to HTTP calls (220 catalog entries)
-- **GhidraMCP.jar** — Ghidra plugin that exposes analysis capabilities via HTTP (216 endpoints)
-- **GhidraMCPHeadlessServer** — Standalone headless server — 201 endpoints, no GUI required
+- **python/bridge_mcp_ghidra/** — Python MCP server package (ships as the `ghidra-mcp-bridge` wheel; `bridge-mcp-ghidra` console script) that translates MCP protocol to HTTP calls (228 catalog entries)
+- **GhidraMCP.jar** — Ghidra plugin that exposes analysis capabilities via HTTP (224 endpoints)
+- **GhidraMCPHeadlessServer** — Standalone headless server — 209 endpoints, no GUI required
 - **ghidra_scripts/** — Collection of automation scripts for common tasks
 
 ## 🔧 Development
@@ -1387,16 +1397,16 @@ python -m tools.setup --help
 ```text
 ghidra-mcp/
 ├── pyproject.toml           # uv project (ghidra-mcp-bridge wheel + dependency groups)
-├── python/bridge_mcp_ghidra/ # MCP server package (Python, 220 catalog entries)
+├── python/bridge_mcp_ghidra/ # MCP server package (Python, 228 catalog entries)
 ├── src/main/java/           # Ghidra plugin + headless server (Java)
 │   └── com/xebyte/
-│       ├── GhidraMCPPlugin.java         # GUI plugin (216 endpoints)
-│       ├── headless/                    # Headless server (201 endpoints)
-├── python/bridge_mcp_ghidra/ # MCP server package (Python, 220 catalog entries)
+│       ├── GhidraMCPPlugin.java         # GUI plugin (224 endpoints)
+│       ├── headless/                    # Headless server (209 endpoints)
+├── python/bridge_mcp_ghidra/ # MCP server package (Python, 228 catalog entries)
 ├── src/main/java/           # Ghidra plugin + headless server (Java)
 │   └── com/xebyte/
-│       ├── GhidraMCPPlugin.java         # GUI plugin (216 endpoints)
-│       ├── headless/                    # Headless server (201 endpoints)
+│       ├── GhidraMCPPlugin.java         # GUI plugin (224 endpoints)
+│       ├── headless/                    # Headless server (209 endpoints)
 │       └── core/                        # Shared service layer (`*Service.java`, `@McpTool`-annotated)
 ├── ghidra_scripts/          # Automation scripts for batch workflows
 ├── tests/                   # Python unit tests + endpoint catalog
@@ -1523,7 +1533,7 @@ docker compose up -d --build
 
 # Test connection (/check_connection and /mcp/health need no token)
 curl http://localhost:8089/check_connection
-# {"status": "ok", "server_kind": "headless", "version": "7.0.0"}
+# {"status": "ok", "server_kind": "headless", "version": "7.2.0"}
 ```
 
 This starts the headless server on `:8089` and the MCP bridge on `:8081`
@@ -1599,10 +1609,10 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 
 | Metric | Value |
 | -------- | ------- |
-| **Version** | 7.1.0 |
-| **MCP Tools** | 220 catalog entries (219 agent-visible tools) |
-| **GUI Endpoints** | 216 (GhidraMCPPlugin) |
-| **Headless Endpoints** | 201 (GhidraMCPHeadlessServer) |
+| **Version** | 7.2.0 |
+| **MCP Tools** | 228 catalog entries (227 agent-visible tools) |
+| **GUI Endpoints** | 224 (GhidraMCPPlugin) |
+| **Headless Endpoints** | 209 (GhidraMCPHeadlessServer) |
 | **Compilation** | ✅ 100% success |
 | **Batch Efficiency** | 93% API call reduction |
 | **AI Workflows** | 7 proven documentation workflows |

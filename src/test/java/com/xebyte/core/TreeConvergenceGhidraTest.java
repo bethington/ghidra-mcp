@@ -88,7 +88,7 @@ public class TreeConvergenceGhidraTest {
         registry.clearForTests();
         registry.setThreadingStrategyIfAbsent(threading);
         tmp = Files.createTempDirectory("tree-convergence");
-        builder = new ProgramBuilder("converge", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("converge", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x1000);
         builder.createMemory(".data", "0x3000", 0x100);

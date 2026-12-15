@@ -32,7 +32,13 @@ public class VariableConsolidationTest {
         when(function.getLocalVariables()).thenReturn(new Variable[0]);
         when(function.getParameters()).thenReturn(new Parameter[0]);
         when(function.getAllVariables()).thenReturn(new Variable[0]);
-        when(program.getDataTypeManager()).thenReturn(mock(ghidra.program.model.data.ProgramBasedDataTypeManager.class));
+        ghidra.program.model.data.ProgramBasedDataTypeManager dtm =
+            mock(ghidra.program.model.data.ProgramBasedDataTypeManager.class);
+        // A real program's manager always carries a data organization, and resolveDataType
+        // binds well-known types to it (long/pointer sizes follow the target ABI).
+        when(dtm.getDataOrganization())
+            .thenReturn(ghidra.program.model.data.DataOrganizationImpl.getDefaultOrganization());
+        when(program.getDataTypeManager()).thenReturn(dtm);
     }
 
     @Test public void symbolFieldRequiresDecompile() {

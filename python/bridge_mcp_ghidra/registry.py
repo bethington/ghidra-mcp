@@ -8,6 +8,8 @@ from typing import Annotated
 
 from pydantic import Field
 
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.shared.jsonrpc_dispatcher import progress_token_from_params
 from mcp.types import ToolAnnotations
 
 from . import dispatch
@@ -45,7 +47,7 @@ def _build_tool_function(endpoint: str, http_method: str, params_schema: dict):
     # the server genuinely serves -- AnnotationScanner tries the canonical name
     # and then each alias -- and /mcp/schema publishes them as of 7.0.0.
     #
-    # The bridge has to declare them too. FastMCP validates arguments against
+    # The bridge has to declare them too. MCPServer validates arguments against
     # this signature with a pydantic model whose `extra` policy is `ignore`, so
     # an alias the signature does not name was SILENTLY DROPPED here and the
     # request went out without the value; and when the canonical name was
@@ -113,7 +115,7 @@ def _build_tool_function(endpoint: str, http_method: str, params_schema: dict):
                 continue
             if is_absent(kwargs.get(canonical), canonical):
                 kwargs[canonical] = value
-        # FastMCP fills signature defaults before calling us. Defer defaults on
+        # MCPServer fills signature defaults before calling us. Defer defaults on
         # aliased parameters until after folding, or an omitted canonical name
         # (e.g. call_context_lines=3) masks an explicit alias (window=9).
         for canonical, default in aliased_defaults.items():
@@ -213,7 +215,7 @@ def _build_tool_function(endpoint: str, http_method: str, params_schema: dict):
             py_type = py_type | None if py_type != str else str | None
 
         # Carry the @Param description from /mcp/schema into the MCP inputSchema.
-        # FastMCP derives inputSchema from this signature via pydantic, so a bare
+        # MCPServer derives inputSchema from this signature via pydantic, so a bare
         # annotation drops the text the server already published and the model
         # sees a nameless, undocumented parameter.
         pdesc = pdef.get("description")
@@ -266,7 +268,7 @@ def _build_tool_function(endpoint: str, http_method: str, params_schema: dict):
 
 
 def _signature_with_context(signature: inspect.Signature) -> inspect.Signature:
-    """Append the FastMCP `ctx` parameter, which it keeps out of inputSchema."""
+    """Append the MCPServer `ctx` parameter, which it keeps out of inputSchema."""
     ctx_param = inspect.Parameter(
         "ctx",
         inspect.Parameter.KEYWORD_ONLY,
@@ -291,15 +293,13 @@ def _start_progress_heartbeat(ctx: Context | None, tool_name: str):
     if ctx is None:
         return None
     try:
-        meta = ctx.request_context.meta
+        request_context = ctx.request_context
     except (AttributeError, ValueError):
         # No active request context (direct call, or a test harness).
         return None
-    if meta is None or meta.progressToken is None:
+    if progress_token_from_params(request_context.params) is None:
         return None
-    token = meta.progressToken
-    session = ctx.request_context.session
-    request_id = ctx.request_context.request_id
+    session = request_context.session
 
     async def _tick() -> None:
         elapsed = 0.0
@@ -307,20 +307,18 @@ def _start_progress_heartbeat(ctx: Context | None, tool_name: str):
             while True:
                 await asyncio.sleep(_PROGRESS_INTERVAL_SECONDS)
                 elapsed += _PROGRESS_INTERVAL_SECONDS
-                # Sent through the session rather than ctx.report_progress()
-                # because that helper omits related_request_id, and without it
-                # the streamable-HTTP transport routes the notification to the
-                # standalone GET stream — where it is dropped outright for a
-                # client that only POSTs. Tying it to the request puts it on
-                # that call's own stream, which every client is already reading.
+                # report_progress() is request-scoped in mcp 2.x: it carries the
+                # caller's progressToken and rides this call's own stream. That
+                # matters on streamable HTTP, where a notification sent on the
+                # standalone GET stream is dropped outright for a client that
+                # only POSTs.
                 #
                 # No `total`: the server reports nothing a fraction could be
                 # computed from, and inventing one would misreport completion.
-                await session.send_progress_notification(
-                    progress_token=token,
-                    progress=elapsed,
-                    message=f"{tool_name} still running ({int(elapsed)}s)",
-                    related_request_id=request_id,
+                await session.report_progress(
+                    elapsed,
+                    None,
+                    f"{tool_name} still running ({int(elapsed)}s)",
                 )
         except asyncio.CancelledError:
             pass
@@ -349,7 +347,7 @@ def _register_tool_def(tool_def: dict) -> bool:
         # run_blocking_ghidra_call and aborts the in-flight Ghidra socket.
         heartbeat = _start_progress_heartbeat(ctx, name)
         try:
-            # FastMCP calls synchronous tools directly on its event loop. Keep
+            # MCPServer calls synchronous tools directly on its event loop. Keep
             # the blocking Ghidra HTTP lifecycle in a worker thread so one slow
             # request cannot close or starve the entire MCP session.
             result = await state.run_blocking_ghidra_call(sync_handler, **kwargs)
@@ -378,7 +376,7 @@ def _register_tool_def(tool_def: dict) -> bool:
         description=description,
         annotations=_tool_annotations(tool_def),
         # Every tool here returns the server's response body as text. Left to
-        # infer from the `-> str` annotation, FastMCP declares
+        # infer from the `-> str` annotation, MCPServer declares
         # outputSchema {"result": {"type": "string"}} and wraps the body in
         # structuredContent {"result": "<the json>"} — a structured shape whose
         # single field is an opaque string. That advertises a contract the tool
@@ -443,17 +441,7 @@ def register_tools_from_schema(schema: list[dict], groups: set[str] | None = Non
     with state._tool_registry_lock:
         # Remove previously registered dynamic tools
         for name in state._dynamic_tool_names:
-            try:
-                mcp._tool_manager._tools.pop(name, None)
-            except Exception as e:
-                # Reaches into FastMCP internals; if its private structure changes this
-                # would silently leak tools across reloads. Log so the breakage is visible.
-                logger.warning(
-                    "Failed to unregister dynamic tool %r via mcp._tool_manager._tools "
-                    "(FastMCP internals may have changed): %s",
-                    name,
-                    e,
-                )
+            _remove_tool(name)
         state._dynamic_tool_names.clear()
         state._loaded_groups.clear()
 
@@ -524,16 +512,8 @@ def _unload_group(group_name: str) -> int:
                     to_remove.append(name)
 
         for name in to_remove:
-            try:
-                mcp._tool_manager._tools.pop(name, None)
-                state._dynamic_tool_names.remove(name)
-            except Exception as e:
-                # See unregister note above: FastMCP-internals access, log on failure.
-                logger.warning(
-                    "Failed to unload tool %r via mcp._tool_manager._tools " "(FastMCP internals may have changed): %s",
-                    name,
-                    e,
-                )
+            _remove_tool(name)
+            state._dynamic_tool_names.remove(name)
 
         if to_remove:
             state._loaded_groups.discard(group_name)
@@ -597,8 +577,26 @@ def _fetch_schema(connection: state.ConnectionSnapshot | None = None) -> list[di
     return _parse_schema(raw)
 
 
+def _remove_tool(name: str) -> None:
+    """Unregister one tool; a tool that is already gone is not an error."""
+    try:
+        mcp.remove_tool(name)
+    except ToolError:
+        pass
+
+
 async def _notify_tools_changed(ctx: Context | None) -> None:
-    """Send tools/list_changed notification if context is available."""
-    if ctx is not None and ctx._request_context is not None:
-        state.remember_tools_changed_context(ctx)
-        await ctx.request_context.session.send_tool_list_changed()
+    """Tell the caller's client, and every 2026-07-28 listener, that tools changed.
+
+    A handshake-era client gets ``tools/list_changed`` on its connection's
+    standalone channel, as under mcp 1.x. A 2026-07-28 client has no standalone
+    channel; it learns of the change on its ``subscriptions/listen`` stream,
+    which the bus publish reaches whatever era the caller is in.
+    """
+    if ctx is None or getattr(ctx, "_request_context", None) is None:
+        return
+    state.remember_tools_changed_context(ctx)
+    target = state.notification_target(ctx.request_context.session)
+    if target is not None:
+        await target.send_tool_list_changed()
+    await state.publish_event(state.tools_list_changed_event())

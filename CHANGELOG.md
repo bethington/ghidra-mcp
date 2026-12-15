@@ -4,6 +4,205 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
+## v7.2.0 - 2026-12-14 — minor: localized decompiler overrides, atomic bulk editing, and the mcp 2.x SDK
+
+### Added — localized decompiler overrides (#712)
+
+- Added shared GUI/headless tools to read, set and remove explicit stack-depth
+  overrides, read/set per-call-site prototype overrides, and change only a
+  function's calling convention without rebuilding its prototype or discarding
+  custom storage.
+- `adjust_pointer_offset` applies Ghidra's relative-pointer typedef and component
+  offset to pointer locals or parameters, including implicit `this`, in GUI and
+  headless mode. Enables the decompiler's `ADJ()` form and preserves pointer width
+  and storage. Reports when an auto-parameter requires function-wide custom storage;
+  rejects conflicting typedefs rather than changing their other uses.
+
+### Added — atomic batches for editing tools, and `clear_data` (#713)
+
+- `rename_function` (`renames`) and `create_function` (`items`) gain batch modes;
+  a batch rolls back entirely when any item fails or is rejected by a naming gate.
+  Creating a function at an existing entry with a different name renames it
+  through `rename_function`'s naming-quality gate.
+- `rename_symbol` gains a `renames` batch mode and `kind=namespace|class`, which
+  renames the namespace symbol rather than a similarly named structure or function.
+  `create_label` gains `namespace` (created if missing) and `primary` (replaces
+  user-defined labels at the address) options, in single and bulk mode.
+- `apply_data_type` gains an `items` batch mode and an optional `label` created in
+  the same transaction; the existing type and eviction safeguards still apply.
+- Added `clear_data`, which undefines data without changing memory bytes and clears
+  the complete containing item when no size is given. `inspect_memory_content` now
+  reports the containing data item's type, size, label, value and offset.
+- `batch_set_comments` accepts generic `comments` of any of the five listing kinds
+  (`comment_type`), including null/empty clearing and the existing global
+  plate-comment checks.
+
+### Fixed — class and namespace rename resolution (#713)
+
+- `rename_symbol(kind=class|namespace)` resolves addressless namespaces through
+  direct global lookup and member/ancestor namespaces, restoring class renames that
+  previously reported “not found”. Ambiguous bare names still require qualification.
+
+### Fixed — `disassemble_bytes` no longer starts auto-analysis (#685)
+
+- It lays down only the instructions asked for. Before, every instruction went
+  to auto-analysis, and under `dry_run=true` the queued analysis outlived the
+  rollback and made the next dry run refuse with "another transaction is open".
+  A real call no longer lets analysis create a function there; use
+  `create_function`.
+
+### Tests and docs
+
+- The recorded `/mcp/schema` snapshot is compared whole against the scanner,
+  and nine stale tools were re-recorded (#716).
+- Every real-Ghidra test closes its program, so the Gradle suite runs in the
+  default test heap; a flaky decompilation-tree teardown is fixed (#717).
+- Install steps and stale version pins corrected (#690); the change-to-tests
+  table moved to `CODING_STANDARDS.md` (#708).
+
+### Changed — type editing preserves layouts and references
+
+- Type creators accept a category path; struct/union members retain comments,
+  validate explicit sizes, and accept array/pointer types. A union member with an
+  unknown type fails the call instead of being skipped. Enum creation also accepts
+  an array of `{name,value}` objects.
+- Function signatures retain named parameters and calling conventions and update
+  in place; invalid parameters roll back. Identical typedef creation is a no-op
+  and conflicting typedefs are rejected.
+- Type resolution honors target ABI sizes and qualified category paths, rejects
+  unknown C pointer targets, and preserves placeholders if replacement fails.
+- `add_struct_field` now accepts atomic bulk `fields`, rejects defined-field
+  overlaps unless `overwrite=true`, and reuses undefined padding. Field removal
+  defaults to preserving layout (`shrink=true` explicitly shifts fields).
+- Type deletion checks users and applied data (including typedef/pointer
+  wrappers and function variables/returns) and refuses unless `force=true`.
+- `delete_data_type` accepts a category path (`/Types/State`) and refuses a
+  simple name that more than one category holds, listing the candidate paths.
+- `search_data_types` gains an optional kind filter and accepts an empty pattern;
+  `get_type_size` reports members, signatures and base types.
+
+### Added — structure descriptions
+
+- `set_comment(type="struct", struct_name=..., comment=...)` sets, replaces, or clears a structure's description
+  in both GUI and headless mode without changing its layout or field comments.
+  `get_struct_layout` now includes the description for read-back.
+
+### Fixed — similar function names no longer block renames
+
+- `rename_function` treats token-subset similarity as an advisory warning even in
+  enforce mode. Descriptive names such as `GetNamedMatrixAlignmentTransformFlags`
+  are no longer rejected merely because `GetTransform` exists. Other naming-quality
+  and Function ID checks remain enforced, as does Ghidra's symbol validation.
+
+### Fixed: `convert_number` accepts negative input and refuses sizes it cannot mask
+
+- A leading minus is read as a two's-complement value at the requested size:
+  `convert_number("-8", size=4)` answers `0xFFFFFFF8` instead of
+  `Invalid number format: -8`. Hex, binary and octal take the sign too.
+- A `size` outside 1 to 8 bytes is refused by name. `size=16` used to answer 0
+  for every input, and `size=0` answered `Flags = '0'`.
+
+### Fixed: `list_strings` supports configurable `min_length` (#689)
+
+- Added optional `min_length` query parameter (default `4`, pass `1` for short
+  strings or `0` for no length limit; rejects values `< 0`) to `/list_strings`,
+  replacing the hardcoded 4-character cutoff in `ServiceUtils.isQualityString`
+  with `isQualityString(str, minLength)`.
+- Explicit empty-string handling in `ServiceUtils.isQualityString(str, minLength)`
+  avoids `0.0 / 0` `NaN` behavior when `min_length=0`, and
+  `ServiceUtils.isStringData` now guards against a null `DataType`.
+- Updated the `/list_strings` tool description to document `min_length`, the
+  >=80% printable ASCII quality filter, and top-level `getDefinedData`
+  iteration.
+
+### Changed: the bridge runs on the mcp 2.x Python SDK
+
+`ghidra-mcp-bridge` now requires `mcp>=2.3.0,<3.0.0` (and `mcp-types`, which
+it imports by name, with the same bounds). The 1.x pin (`<2.0.0`) is gone:
+the bridge is built on `MCPServer` and the low-level server's request-handler
+and middleware seams, none of which exist in 1.x, so a 1.x SDK cannot import it.
+`uv.lock` pins the floor, and a unit test fails if the lock moves off it, so CI
+always runs the oldest SDK a user can install.
+
+What a client sees:
+
+- **Both protocol eras are served.** Handshake-era clients (2025-11-25 and
+  earlier) work as before. 2026-07-28 clients negotiate the stateless era
+  through `server/discover`; they get change notifications from a
+  `subscriptions/listen` stream, which the bridge feeds for tool-list changes,
+  resource updates and resource-list changes.
+- **Tool errors keep their text.** mcp 2.x hides the message of any exception
+  that is not a `ToolError` and replies with "Error executing tool X". The
+  bridge's failures (Ghidra's refusals, connection errors, validation messages)
+  are the answer the model needs, so every bridge tool reports them as
+  `ToolError`s and the text still reaches the client with `isError: true`.
+- **The 8 MiB response guard is server middleware.** In 1.x it wrapped the
+  write stream handed to the low-level server's `run`. 2.x has no such seam
+  for the 2026-07-28 era, so the guard now measures each response as it leaves
+  the handler chain, in both eras and on every transport, and replaces an
+  oversized one exactly as before. It no longer sees server-initiated
+  notifications; the bridge's are a URI or an empty body. The late
+  cancellation reply it also suppressed is gone from the SDK itself: 2.x never
+  answers a cancelled request.
+- **Capabilities match what is served.** `tools.listChanged` and
+  `resources.listChanged` are advertised in the handshake era. `subscribe`
+  stays off under `--stateless-http`. Empty `prompts`/`resources`
+  capabilities are not advertised.
+- **Progress heartbeats** use the SDK's request-scoped `report_progress`, so
+  they ride the calling request's own stream on streamable HTTP.
+
+Internals: a handshake-era client is tracked by its `Connection`, the one
+object that lives as long as the client (2.x creates a new session per
+request). The bridge checks that type directly, so a test double cannot pass
+for one. A coroutine scheduled onto a loop that has already closed is now
+closed instead of leaked. `tests/unit/test_mcp_sdk_contract.py` lists every
+private SDK attribute the bridge reads and runs a real in-process client
+through both protocol eras, so an SDK minor release that moves one fails CI.
+
+### Fixed: `get_type_size` knows built-in types the program has not used yet
+
+- `get_type_size("int")` on a freshly imported binary answered
+  `Data type not found: int`, and so did `char`, `long` and `int *`: the lookup
+  searched only the types the program already stores. It now falls back to the
+  resolver the type-applying tools use, without storing the type.
+
+### Fixed: headless `--help` names the fallback socket directory (#653)
+
+The help said the server always serves on
+`$XDG_RUNTIME_DIR/ghidra-mcp/ghidra-<pid>.sock`. With `XDG_RUNTIME_DIR` unset it
+serves from `$TMPDIR/ghidra-mcp-<user>/` instead (then `java.io.tmpdir`, then
+`/tmp`), as the resolver and the bridge's discovery always did. The help now
+lists both directories; where the socket goes is unchanged.
+
+### Fixed: auto-connect no longer counts an empty tool schema as connected (#640)
+
+A Ghidra that answered `/mcp/schema` with no tools counted as a
+successful auto-connect, which stopped the background retry and left
+the bridge serving only its static tools. An empty schema now counts
+as a failed connect on the UDS, discovered-TCP and configured-URL
+paths, so the retry keeps running until the server reports tools.
+Facade mode is unchanged: it caches a nonempty schema and registers
+nothing by design, and that still counts as connected.
+
+### Fixed: `inspect_memory_content` breaks its rows with a real newline
+
+- `hex_dump` and `ascii_repr` separated their 16-byte rows with the two
+  characters backslash and `n`, so a client read `4F \n4E` in the dump and
+  could not tell a row break from the bytes `5C 6E`. The rows are now separated
+  by a newline. The recorded conformance snapshot is updated to match.
+
+### Fixed — OpenCode MCP connection stability
+
+- Bound serialized MCP responses to 8 MiB, including JSON escaping and UTF-8
+  encoding, so large tool results cannot exceed OpenCode's 10 MiB stdio buffer
+  and disconnect the bridge. Oversized results return an explicit error without
+  truncation or retrying the operation; HTTP response buffering is also bounded.
+- Cancel bridge server requests without the SDK 1.28.1's late cancellation
+  response, avoiding OpenCode's "unknown message ID" warnings while preserving
+  cancellation and request cleanup. SDK client behavior is unchanged. (With the
+  mcp 2.x migration above, the SDK itself no longer answers a cancelled request;
+  the stdio test that pins this still passes unchanged.)
+
 ## v7.1.0 - 2026-11-18 — minor: Ghidra 12.2 and Java 25, decompiler symbols and equates, function resources, the decompilation tree, and fixes
 
 **220 tools** — 216 served by the GUI plugin, 201 by the headless server, 197 by

@@ -9,9 +9,27 @@ For the release preparation runbook, see
 
 ## Current Releases
 
-### v7.1.0 (Latest) — Ghidra 12.2, decompiler symbols and equates, function resources, the decompilation tree
+### v7.2.0 (Latest) — localized decompiler overrides, atomic bulk editing, the mcp 2.x SDK
 
-The catalog stands at **220 tools** — 216 served by the GUI plugin, 201 by the headless
+The catalog stands at **228 tools** — 224 served by the GUI plugin, 209 by the headless
+server, 205 by both. **Requires Ghidra 12.2 and Java 25**, as 7.1.0 did. Alongside the
+fixes listed in [CHANGELOG.md](../../CHANGELOG.md) (`disassemble_bytes` no longer
+starts auto-analysis, `convert_number` negatives, `get_type_size` built-ins,
+`list_strings` `min_length`, advisory name similarity, auto-connect and oversized
+responses in the bridge), it adds:
+
+- **Localized decompiler overrides** from @egore (#712): stack-depth changes,
+  per-call-site prototypes, calling convention alone, and `adjust_pointer_offset`
+  for the decompiler's `ADJ()` form.
+- **Atomic bulk editing** from @egore (#713): batch modes for renames,
+  function creation, labels, data types and comments, each one transaction that
+  rolls back on any failure, plus `clear_data`.
+- **Type editing that preserves layouts and references** from @egore (#688).
+- **The bridge runs on the mcp 2.x Python SDK** (#707).
+
+### v7.1.0 — Ghidra 12.2, decompiler symbols and equates, function resources, the decompilation tree
+
+7.1.0 shipped with **220 tools** — 216 served by the GUI plugin, 201 by the headless
 server, 197 by both. **Requires Ghidra 12.2 and Java 25**; shared projects need a
 one-time TLS trust and database upgrade (see the README). Alongside the fixes listed
 in [CHANGELOG.md](../../CHANGELOG.md) (connect_instance errors and project checks,

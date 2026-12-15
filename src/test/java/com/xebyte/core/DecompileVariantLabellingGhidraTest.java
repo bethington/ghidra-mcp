@@ -105,7 +105,7 @@ public class DecompileVariantLabellingGhidraTest {
      * case a mandatory parameter broke for every PE and ELF.
      */
     private Services x86() throws Exception {
-        ProgramBuilder builder = new ProgramBuilder("variant-x86", ProgramBuilder._X86, this);
+        ProgramBuilder builder = GhidraTestPrograms.builder("variant-x86", ProgramBuilder._X86);
         builder.createMemory(".text", "0x401000", 0x100);
         // callee: MOV EAX,1 ; RET
         builder.setBytes(X86_CALLEE, "b8 01 00 00 00 c3");
@@ -119,7 +119,7 @@ public class DecompileVariantLabellingGhidraTest {
 
     /** PowerPC/BE/32: eleven variants over ten decoders, VLE among them. */
     private Services powerPc() throws Exception {
-        ProgramBuilder builder = new ProgramBuilder("variant-ppc", ProgramBuilder._PPC_32, this);
+        ProgramBuilder builder = GhidraTestPrograms.builder("variant-ppc", ProgramBuilder._PPC_32);
         builder.createMemory(".text", PPC_FUNC, 0x100);
         // li r3,1 ; blr
         builder.setBytes(PPC_FUNC, "38 60 00 01 4e 80 00 20");

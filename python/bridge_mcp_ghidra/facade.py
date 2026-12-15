@@ -104,7 +104,7 @@ def _log_auto_connect(count: int, *, project: str | None = None, tcp_url: str | 
 
 
 def _facade_tool(*dargs, **dkwargs):
-    """Register a facade tool on the shared FastMCP server.
+    """Register a facade tool on the shared MCPServer.
 
     Named distinctly from the management decorator so the catalog test
     counting static decorators against MANAGEMENT_TOOL_NAMES keeps passing:
@@ -609,7 +609,7 @@ async def ghidra_call(tool: str, args: dict | None = None, ctx: Context | None =
 
 
 def apply_expose_mode(mode: str) -> dict:
-    """Prune the FastMCP tool table to `mode` and remember it in state.
+    """Prune the MCPServer tool table to `mode` and remember it in state.
 
     full:   legacy surface (management + debugger/oracle + dynamic), no facade.
     facade: ONLY the 5 ghidra_* tools (Copilot default).
@@ -622,7 +622,7 @@ def apply_expose_mode(mode: str) -> dict:
     try:
         tools = mcp._tool_manager._tools  # type: ignore[attr-defined]
     except AttributeError:
-        logger.warning("apply_expose_mode: FastMCP internals changed; cannot prune tools")
+        logger.warning("apply_expose_mode: MCPServer internals changed; cannot prune tools")
         return {"mode": normalized, "pruned": False}
     if normalized in {"facade", "hybrid"}:
         for name, register in _FACADE_REGISTRATIONS.items():

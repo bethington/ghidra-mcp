@@ -1,5 +1,5 @@
 {
-  "count": 215,
+  "count": 223,
   "tools": [
     {
       "category": "function",
@@ -132,22 +132,24 @@
           "type": "string"
         },
         {
+          "default": "",
           "description": "Name for the new field. The project's Hungarian prefix is applied automatically from field_type, so the stored name can differ from what you send — the response reports the name actually used, and remove_struct_field accepts either form.",
           "name": "field_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
+          "default": "",
           "description": "Type of the new field, resolved recursively (pointer chains, array syntax such as dword[8], existing struct/enum names).",
           "name": "field_type",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
           "default": "-1",
-          "description": "BYTE offset to place the field at. -1 (the default) appends to the end. A non-negative offset OVERWRITES whatever occupies that range rather than shifting later fields, and grows the struct when it lies at or past the current end.",
+          "description": "BYTE offset to place the field at. -1 (the default) appends to the end. A non-negative offset reuses padding without shifting later fields; defined fields require overwrite=true. It grows the struct when past the current end.",
           "name": "offset",
           "required": false,
           "source": "body",
@@ -160,9 +162,81 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Bulk additions: name, type and optional offset, size, comment; atomic rollback on any failure",
+          "name": "fields",
+          "required": false,
+          "source": "body",
+          "type": "json"
+        },
+        {
+          "default": "false",
+          "description": "Allow replacing defined fields; undefined padding is reusable",
+          "name": "overwrite",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
         }
       ],
       "path": "/add_struct_field",
+      "read_only": false
+    },
+    {
+      "category": "function",
+      "category_description": "Decompile, rename, prototype, variables, batch rename, create/delete functions",
+      "description": "Apply Ghidra's Adjust Pointer Offset to a pointer variable, including 'this'. Creates a pointer typedef with a component offset so decompilation can render ADJ(pointer). The offset is the pointer's signed byte displacement from the start of base_type, NOT the adjustment instruction's delta. Preserves pointer width and storage. An implicit auto-parameter requires custom storage; this function-wide change is reported. Existing typedefs with different settings are rejected, not overwritten.",
+      "destructive": false,
+      "method": "POST",
+      "params": [
+        {
+          "description": "Function entry address (0x<hex> or <space>:<hex>).",
+          "name": "function_address",
+          "param_type": "address",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "description": "Pointer local or parameter name exactly as shown by the decompiler, including 'this'.",
+          "name": "variable_name",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "description": "Containing data type, not a pointer; use a full category path to disambiguate. For a secondary base at byte 36, use the complete object type.",
+          "name": "base_type",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "description": "Signed byte displacement from the containing object start, decimal or hex (36 or 0x24). For this -= 36, pass positive 36. Zero creates an unshifted pointer typedef.",
+          "name": "component_offset",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Reusable pointer typedef name. Omit for a name derived from the containing type, offset and pointer width. Created in base_type's category.",
+          "name": "name",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/adjust_pointer_offset",
       "read_only": false
     },
     {
@@ -692,17 +766,19 @@
       "method": "POST",
       "params": [
         {
+          "default": "",
           "description": "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> (e.g., mem:1000, code:ff00). Note: some programs — particularly embedded/microcontroller targets — are not address-space-agnostic; use get_address_spaces to discover spaces before assuming a plain hex address is unambiguous.",
           "name": "address",
           "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
+          "default": "",
           "description": "Type to apply at the address. Any name the resolver understands: a built-in (uint, char *), an existing struct/enum/typedef name, a pointer chain (int**), or array syntax basetype[count] such as dword[10]. Create the type first with create_struct / create_enum / create_derived_type if it does not exist yet.",
           "name": "type_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
@@ -726,6 +802,22 @@
           "default": "",
           "description": "Optional per-call override for naming enforcement: 'enforce' / 'warn' / 'off'. Omit to use the project/global setting.",
           "name": "strict_mode",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic batch [{address,data_type,label?},...]; same type and eviction safeguards as single mode",
+          "name": "items",
+          "required": false,
+          "source": "body",
+          "type": "array"
+        },
+        {
+          "default": "",
+          "description": "Optional label created in the same transaction",
+          "name": "label",
           "required": false,
           "source": "body",
           "type": "string"
@@ -1142,10 +1234,11 @@
       "method": "POST",
       "params": [
         {
+          "default": "",
           "description": "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> (e.g., mem:1000, code:ff00). Note: some programs — particularly embedded/microcontroller targets — are not address-space-agnostic; use get_address_spaces to discover spaces before assuming a plain hex address is unambiguous.",
           "name": "address",
           "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
@@ -1179,6 +1272,22 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic generic [{address,comment},...]; empty/null comments clear",
+          "name": "comments",
+          "required": false,
+          "source": "body",
+          "type": "array"
+        },
+        {
+          "default": "decompiler",
+          "description": "eol/disassembly, pre/decompiler, post, plate or repeatable for generic comments",
+          "name": "comment_type",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -1344,6 +1453,41 @@
         }
       ],
       "path": "/checkin_program",
+      "read_only": false
+    },
+    {
+      "category": "datatype",
+      "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
+      "description": "Undefine data/code units without changing memory bytes. Without size, clears the entire containing data item. Explicit size clears intersecting code units; their full extents may exceed the requested range. Refuses with type_would_evict when the range would clear a named global.",
+      "destructive": true,
+      "method": "POST",
+      "params": [
+        {
+          "description": "Start address or an address within a data item",
+          "name": "address",
+          "param_type": "address",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "0",
+          "description": "Positive byte count, or 0 to clear the containing data item",
+          "name": "size",
+          "required": false,
+          "source": "body",
+          "type": "integer"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/clear_data",
       "read_only": false
     },
     {
@@ -1694,7 +1838,7 @@
           "type": "string"
         },
         {
-          "description": "JSON object mapping member name to integer value, e.g. { \"UNIT_PLAYER\": 0, \"UNIT_MONSTER\": 1}. Values may be numbers, decimal strings, or 0x-prefixed hex strings; floats and non-numeric strings are rejected. Member names are checked for UPPERCASE_SNAKE_CASE and any complaint comes back as a warning, not a failure.",
+          "description": "JSON object mapping member name to integer value, e.g. { \"UNIT_PLAYER\": 0, \"UNIT_MONSTER\": 1}. Values may be numbers, decimal strings, or 0x-prefixed hex strings; also accepts [{name,value},...]. Floats and non-numeric strings are rejected. Member names are checked for UPPERCASE_SNAKE_CASE and any complaint comes back as a warning, not a failure.",
           "name": "values",
           "required": true,
           "source": "body",
@@ -1714,6 +1858,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the new enumeration",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -1746,16 +1898,17 @@
       "method": "POST",
       "params": [
         {
+          "default": "",
           "description": "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> (e.g., mem:1000, code:ff00). Note: some programs — particularly embedded/microcontroller targets — are not address-space-agnostic; use get_address_spaces to discover spaces before assuming a plain hex address is unambiguous.",
           "name": "address",
           "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
           "default": "",
-          "description": "Optional name for the new function; leave empty to keep Ghidra's generated FUN_<address>. Written directly, so the naming-quality gate does not run here — use rename_function if you want it to.",
+          "description": "Optional name for the new function; leave empty to keep Ghidra's generated FUN_<address>. Written directly, so the naming-quality gate does not run for new functions. Renaming an existing entry uses rename_function's naming-quality gate.",
           "name": "name",
           "required": false,
           "source": "body",
@@ -1776,6 +1929,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic batch [{address,name?},...]; existing entry functions are renamed when a name is supplied",
+          "name": "items",
+          "required": false,
+          "source": "body",
+          "type": "array"
         }
       ],
       "path": "/create_function",
@@ -1796,18 +1957,20 @@
           "type": "string"
         },
         {
-          "description": "Return type, resolved recursively (pointer chains, arrays, struct names). Required — pass `void` for no return value.",
+          "default": "void",
+          "description": "Return type, resolved recursively (pointer chains, arrays, struct names). Defaults to void.",
           "name": "return_type",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
-          "description": "JSON array of parameter objects, e.g. [{ \"name\":\"dwId\", \"type\":\"uint\"},{ \"name\":\"pUnit\", \"type\":\"void *\"}]. Only the TYPES are used: parameter names are discarded and the created signature has unnamed arguments. Parsing is a plain comma/colon split, so a type containing a comma or a colon does not survive it, and a parameter whose type cannot be resolved is dropped silently.",
+          "default": "[]",
+          "description": "JSON array of parameter objects, e.g. [{ \"name\":\"dwId\", \"type\":\"uint\"},{ \"name\":\"pUnit\", \"type\":\"void *\"}]. Names and types are preserved. Invalid types fail and roll back the whole update. Empty array clears arguments on an existing definition.",
           "name": "parameters",
-          "required": true,
+          "required": false,
           "source": "body",
-          "type": "string"
+          "type": "json"
         },
         {
           "default": "",
@@ -1815,6 +1978,22 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Optional convention for the reusable signature",
+          "name": "calling_convention",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the reusable function definition",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -1824,8 +2003,8 @@
     {
       "category": "symbol",
       "category_description": "Create/rename/delete labels, rename data, globals, external locations",
-      "description": "Create ONE label (address + name) OR MANY in one call (labels=[{address,name}, ...]). On programs with multiple address spaces, prefix addresses with the space name (mem:1000). Replaces batch_create_labels.",
-      "destructive": false,
+      "description": "Create ONE label (address + name) OR MANY in one call (labels=[{address,name}, ...]). primary=true deletes existing user-defined labels. On programs with multiple address spaces, prefix addresses with the space name (mem:1000). Replaces batch_create_labels.",
+      "destructive": true,
       "method": "POST",
       "params": [
         {
@@ -1859,6 +2038,22 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "false",
+          "description": "Replace user-defined labels and make this label primary, in single or batch mode",
+          "name": "primary",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
+        },
+        {
+          "default": "",
+          "description": "Optional qualified namespace, created if missing",
+          "name": "namespace",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -2036,7 +2231,7 @@
           "type": "string"
         },
         {
-          "description": "JSON array of field objects. Required keys: name, type. Optional key: offset as a decimal byte offset. Alternate keys are accepted: field_name/fieldName, field_type/fieldType/data_type/dataType, field_offset/fieldOffset/off. Example: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]",
+          "description": "JSON array of fields with name and type, optional decimal/hex offset, size and comment. size cannot stretch a fixed-size type; use arrays. Alternate field_name/fieldName, field_type/fieldType/data_type/dataType, field_offset/fieldOffset/off keys are accepted. Example: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]",
           "name": "fields",
           "required": true,
           "source": "body",
@@ -2056,6 +2251,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the new structure, e.g. /VTables",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -2077,7 +2280,7 @@
           "type": "string"
         },
         {
-          "description": "JSON array of member objects, same shape as create_struct: required keys name and type; field_name/fieldName and field_type/fieldType/data_type/dataType are accepted as alternates. Any offset key is IGNORED — union members all start at 0. A member whose type cannot be resolved is skipped and reported under fields_skipped instead of failing the call. Names get the project's Hungarian prefix applied automatically.",
+          "description": "JSON array of member objects, same shape as create_struct: required keys name and type; field_name/fieldName and field_type/fieldType/data_type/dataType are accepted as alternates. Any offset key is IGNORED — union members all start at 0. Invalid member types fail the whole transaction. Optional size must match a fixed type's natural size; comment is preserved. Names get the project's Hungarian prefix applied automatically.",
           "name": "fields",
           "required": true,
           "source": "body",
@@ -2089,6 +2292,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Category for the new union",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -2715,12 +2926,12 @@
     {
       "category": "datatype",
       "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
-      "description": "Delete a data type by name. Fails if the type is referenced; use resolve_duplicate_type first to remove unused /Demangler 1-byte stubs when a full type exists.",
+      "description": "Delete a data type by name. Reports referencing types and applied locations and refuses deletion unless force=true. Use resolve_duplicate_type for unused demangler stubs.",
       "destructive": true,
       "method": "POST",
       "params": [
         {
-          "description": "Simple name of the type to delete, matched across every category (no /path prefix needed). Deletion fails while anything still references the type.",
+          "description": "Type to delete: a category-qualified path (/Types/State) or a simple name. A simple name is matched across every category and is refused with the candidate paths when more than one category holds it. Deletion fails while anything still references the type unless force=true.",
           "name": "type_name",
           "required": true,
           "source": "body",
@@ -2741,6 +2952,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "false",
+          "description": "Explicitly allow deleting a referenced/applied type",
+          "name": "force",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
         }
       ],
       "path": "/delete_data_type",
@@ -3012,7 +3231,7 @@
     {
       "category": "function",
       "category_description": "Decompile, rename, prototype, variables, batch rename, create/delete functions",
-      "description": "Disassemble a range of bytes. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution. Returns the disassembled instruction text (mnemonic + operands + bytes) when `include_instructions` is true (default), so callers working on custom processor definitions (#205) can read back what Ghidra produced without a follow-up call.",
+      "description": "Disassemble a range of bytes. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution. Returns the disassembled instruction text (mnemonic + operands + bytes) when `include_instructions` is true (default), so callers working on custom processor definitions (#205) can read back what Ghidra produced without a follow-up call. It lays down only the instructions asked for and does not start auto-analysis: no function is created, so follow with create_function where one is wanted.",
       "destructive": false,
       "method": "POST",
       "params": [
@@ -3899,6 +4118,33 @@
       "read_only": true
     },
     {
+      "category": "function",
+      "category_description": "Calling convention, stack-depth and localized call prototype overrides",
+      "description": "Read a localized prototype override at an exact direct/indirect CALL instruction, not the callee entry or its normal signature.",
+      "destructive": false,
+      "method": "GET",
+      "params": [
+        {
+          "description": "Exact CALL instruction address",
+          "name": "call_address",
+          "param_type": "address",
+          "required": true,
+          "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/get_call_site_prototype",
+      "read_only": true
+    },
+    {
       "category": "program",
       "description": "Return the program's change token: '<saved time>:<open epoch>:<modification number>'. It moves on every DB change (rename, comment, struct edit, undo/redo, GUI writes, scripts), on a save, and on a reopen or server restart, and never on a read. Compare the whole token; the modification number alone starts over on every open. Used by the bridge to invalidate cached function resources after out-of-band edits.",
       "destructive": false,
@@ -4534,6 +4780,33 @@
         }
       ],
       "path": "/get_property",
+      "read_only": true
+    },
+    {
+      "category": "function",
+      "category_description": "Calling convention, stack-depth and localized call prototype overrides",
+      "description": "Read an explicit instruction stack-depth override, not inferred depth or callee stack purge. has_override=false means none exists.",
+      "destructive": false,
+      "method": "GET",
+      "params": [
+        {
+          "description": "Instruction address; stale overrides can also be inspected",
+          "name": "address",
+          "param_type": "address",
+          "required": true,
+          "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/get_stack_depth_change",
       "read_only": true
     },
     {
@@ -5425,7 +5698,7 @@
     {
       "category": "listing",
       "category_description": "Enumerate functions, strings, segments, imports, exports, namespaces, classes, data items",
-      "description": "List defined strings with optional filter",
+      "description": "List top-level defined strings with optional substring filter and minimum length filter (min_length, default 4, with >=80% printable ASCII quality check). Iterates top-level defined data only (does not descend into nested struct fields).",
       "destructive": false,
       "method": "GET",
       "params": [
@@ -5452,6 +5725,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "4",
+          "description": "Minimum length in CHARACTERS of decoded text (not bytes on disk). Default 4 drops one- to three-character fragments; pass 1 to include short strings or 0 for no length limit. Still applies the >=80% printable ASCII quality check.",
+          "name": "min_length",
+          "required": false,
+          "source": "query",
+          "type": "integer"
         },
         {
           "default": "",
@@ -6054,6 +6335,33 @@
       "read_only": false
     },
     {
+      "category": "function",
+      "category_description": "Calling convention, stack-depth and localized call prototype overrides",
+      "description": "Remove an explicit stack-depth override, restoring inferred behavior. Also removes stale overrides after an instruction has been cleared.",
+      "destructive": false,
+      "method": "POST",
+      "params": [
+        {
+          "description": "Address of the override, including a cleared instruction",
+          "name": "address",
+          "param_type": "address",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/remove_stack_depth_change",
+      "read_only": false
+    },
+    {
       "category": "datatype",
       "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
       "description": "Remove a field from a structure (by the name you created it with, even after Hungarian auto-prefixing).",
@@ -6068,7 +6376,7 @@
           "type": "string"
         },
         {
-          "description": "Field to remove. Matched exactly first, then by Hungarian stem, so the name you originally sent still works after auto-prefixing changed it.",
+          "description": "Field to remove, or hex offset / offset:N. Matched exactly first, then by Hungarian stem, so the name you originally sent still works after auto-prefixing changed it.",
           "name": "field_name",
           "required": true,
           "source": "body",
@@ -6081,6 +6389,14 @@
           "required": false,
           "source": "query",
           "type": "string"
+        },
+        {
+          "default": "false",
+          "description": "Shift later fields and shrink; otherwise clear to undefined preserving offsets (packed structures always repack)",
+          "name": "shrink",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
         }
       ],
       "path": "/remove_struct_field",
@@ -6122,7 +6438,7 @@
     {
       "category": "function",
       "category_description": "Decompile, rename, prototype, variables, batch rename, create/delete functions",
-      "description": "Rename a function identified by name OR address. Runs the full naming-quality gate (verb-tier specificity + token-subset collision) with an optional strict_mode override. Replaces rename_function_by_address.",
+      "description": "Rename a function identified by name OR address. Enforces naming quality with an optional strict_mode override; token-subset similarity is advisory only. Replaces rename_function_by_address.",
       "destructive": false,
       "method": "POST",
       "params": [
@@ -6132,16 +6448,18 @@
             "function",
             "oldName"
           ],
+          "default": "",
           "description": "Function name or address to rename. Address accepts 0x<hex> or <space>:<hex> (e.g., mem:1000, code:ff00); a plain name resolves by exact function name.",
           "name": "old_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
-          "description": "New function name in PascalCase, verb first: GetPlayerHealth, not get_player_health and not PlayerHealth. An UPPERCASE module prefix is allowed and validated separately (MODULE_GetValue). The quality gate rejects a vague verb carrying fewer than two specifier tokens (ProcessData), a single-token name (Get), a weak-noun-only name (GetInfo), and a name whose tokens are a strict subset of an existing function's within the same module prefix. strict_mode downgrades those rejections to warnings.",
+          "default": "",
+          "description": "New function name in PascalCase, verb first: GetPlayerHealth, not get_player_health and not PlayerHealth. An UPPERCASE module prefix is allowed and validated separately (MODULE_GetValue). The quality gate rejects a vague verb carrying fewer than two specifier tokens (ProcessData), a single-token name (Get), a weak-noun-only name (GetInfo). Token-subset similarity to another function within the same module prefix produces only an advisory warning, never a rejection. strict_mode=warn downgrades naming-quality rejections to warnings.",
           "name": "new_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
@@ -6160,6 +6478,14 @@
           "required": false,
           "source": "body",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic multi-function renames: [{address,new_name},...]; uses the same naming gates as single mode",
+          "name": "renames",
+          "required": false,
+          "source": "body",
+          "type": "array"
         }
       ],
       "path": "/rename_function",
@@ -6177,23 +6503,24 @@
             "address",
             "function_address"
           ],
+          "default": "",
           "description": "Address (0x<hex> / <space>:<hex>) or current symbol name to rename. May be omitted when old_name carries the symbol name, which is how the replaced rename_global_variable was called.",
           "name": "target",
-          "param_type": "address",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
+          "default": "",
           "description": "The name to apply. A data global should be g_ + Hungarian + descriptor (g_dwPlayerCount); a code label should be snake_case. Convention misses come back as warnings on an otherwise successful write. IMPORTANT: at a CODE address with no defined data, this ADDS a label rather than renaming one — the existing symbol survives and may stay primary, so the listing can still show the old name after a success. Call delete_label on the old name first when you meant to replace it.",
           "name": "new_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
         {
           "default": "auto",
-          "description": "auto | data | global | label | external",
+          "description": "auto | data | global | label | external | namespace | class; namespace/class targets accept qualified names",
           "name": "kind",
           "required": false,
           "source": "body",
@@ -6222,6 +6549,14 @@
           "required": false,
           "source": "body",
           "type": "string"
+        },
+        {
+          "default": "[]",
+          "description": "Atomic batch [{address,new_name,old_name?},...]; honors kind and existing naming policy",
+          "name": "renames",
+          "required": false,
+          "source": "body",
+          "type": "array"
         }
       ],
       "path": "/rename_symbol",
@@ -7038,23 +7373,58 @@
       "read_only": false
     },
     {
-      "category": "comment",
-      "category_description": "Set/get plate, decompiler, disassembly, repeatable comments",
-      "description": "Set a listing comment of a given kind at ANY address (data or code). type = plate|pre|eol|post|repeatable (aliases: decompiler=pre, disassembly=eol). Plate writes surface structural warnings and flush the decompiler cache. Symmetric writer for get_comment; replaces the former set_plate_comment / set_decompiler_comment / set_disassembly_comment.",
+      "category": "function",
+      "category_description": "Calling convention, stack-depth and localized call prototype overrides",
+      "description": "Set/replace a prototype override for ONE direct or indirect CALL. The declaration name is a placeholder, not a rename. Caller/callee signatures and other call sites remain unchanged.",
       "destructive": false,
       "method": "POST",
       "params": [
         {
-          "description": "Address in the program (data or code). 0x<hex> or <space>:<hex>.",
-          "name": "address",
+          "description": "Exact CALL instruction address, not callee entry",
+          "name": "call_address",
           "param_type": "address",
           "required": true,
           "source": "body",
           "type": "string"
         },
         {
+          "description": "Full C declaration, with optional calling convention and varargs",
+          "name": "prototype",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/set_call_site_prototype",
+      "read_only": false
+    },
+    {
+      "category": "comment",
+      "category_description": "Set/get plate, decompiler, disassembly, repeatable comments",
+      "description": "Set a listing comment at ANY address (data or code), or a structure data type's description. type = plate|pre|eol|post|repeatable|struct (aliases: decompiler=pre, disassembly=eol). For type=struct, pass struct_name instead of address; comment is the description text, and an empty string clears it without changing fields or layout. Read structure descriptions with get_struct_layout, listing comments with get_comment. Plate writes surface structural warnings and flush the decompiler cache.",
+      "destructive": false,
+      "method": "POST",
+      "params": [
+        {
+          "default": "",
+          "description": "Address in the program (data or code). 0x<hex> or <space>:<hex>. Required unless type=struct.",
+          "name": "address",
+          "param_type": "address",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
           "allow_empty": true,
-          "description": "Comment text. An empty string clears this comment kind at the address.",
+          "description": "Comment text, or structure description for type=struct. An empty string clears it.",
           "name": "comment",
           "required": true,
           "source": "body",
@@ -7062,7 +7432,7 @@
         },
         {
           "default": "plate",
-          "description": "Comment kind: plate | pre | eol | post | repeatable (default plate)",
+          "description": "Comment kind: plate | pre | eol | post | repeatable | struct (default plate)",
           "name": "type",
           "required": false,
           "source": "body",
@@ -7074,6 +7444,14 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Required for type=struct: existing structure name or full category path, e.g. /Types/MyStruct. Address is ignored in this mode.",
+          "name": "struct_name",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
@@ -7176,6 +7554,40 @@
         }
       ],
       "path": "/set_equate",
+      "read_only": false
+    },
+    {
+      "category": "function",
+      "category_description": "Calling convention, stack-depth and localized call prototype overrides",
+      "description": "Change only a function's calling convention at its exact entry address. Preserves its prototype and custom variable storage; Ghidra recomputes dynamic storage and implicit parameters. Accepts default and unprefixed aliases; call-site overrides are unchanged.",
+      "destructive": false,
+      "method": "POST",
+      "params": [
+        {
+          "description": "Exact function entry address, optionally space-qualified",
+          "name": "function_address",
+          "param_type": "address",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "description": "Supported convention from list_calling_conventions, default, or an unprefixed alias",
+          "name": "calling_convention",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/set_function_calling_convention",
       "read_only": false
     },
     {
@@ -7599,6 +8011,40 @@
         }
       ],
       "path": "/set_property",
+      "read_only": false
+    },
+    {
+      "category": "function",
+      "category_description": "Calling convention, stack-depth and localized call prototype overrides",
+      "description": "Set an explicit signed 32-bit stack-pointer byte delta at an exact instruction address. Zero is a valid override; this is not an absolute stack depth.",
+      "destructive": false,
+      "method": "POST",
+      "params": [
+        {
+          "description": "Exact instruction address",
+          "name": "address",
+          "param_type": "address",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "description": "Signed 32-bit byte delta, including zero",
+          "name": "stack_depth_change",
+          "required": true,
+          "source": "body",
+          "type": "integer"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/set_stack_depth_change",
       "read_only": false
     },
     {

@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from mcp.server.fastmcp.tools.base import Tool
+from mcp.server.mcpserver.tools.base import Tool
 
 from bridge_mcp_ghidra.registry import _build_tool_function
 from bridge_mcp_ghidra.schema import _parse_schema
@@ -25,7 +25,7 @@ def test_classification_accepts_native_object(definition):
     tool = schema_tool("/apply_data_classification")
     arguments = {"address": "0x1000", "classification": "PRIMITIVE", "type_definition": definition}
     with patch("bridge_mcp_ghidra.dispatch.dispatch_post", return_value='{"ok":true}') as post:
-        asyncio.run(tool.run(arguments))
+        asyncio.run(tool.run(arguments, None))
     assert post.call_args.kwargs["data"]["type_definition"] == definition
     assert isinstance(post.call_args.kwargs["data"]["type_definition"], dict)
 
@@ -34,7 +34,7 @@ def test_classification_accepts_native_object(definition):
 def test_assembly_context_preserves_both_supported_shapes(sources):
     tool = schema_tool("/get_assembly_context")
     with patch("bridge_mcp_ghidra.dispatch.dispatch_post", return_value='{"ok":true}') as post:
-        asyncio.run(tool.run({"xref_sources": sources}))
+        asyncio.run(tool.run({"xref_sources": sources}, None))
     assert post.call_args.kwargs["data"]["xref_sources"] == sources
 
 
@@ -50,5 +50,5 @@ def test_any_binding_preserves_json_values(value):
     )
     tool = Tool.from_function(handler, name="any_echo_test", structured_output=False)
     with patch("bridge_mcp_ghidra.dispatch.dispatch_post", return_value='{"ok":true}') as post:
-        asyncio.run(tool.run({"value": value}))
+        asyncio.run(tool.run({"value": value}, None))
     assert post.call_args.kwargs["data"]["value"] == value

@@ -174,16 +174,21 @@ public class CommentService {
      * including data globals. Unlike set_plate_comment (function-only), this can set a PLATE
      * comment on a data global via Listing.setComment.
      */
-    @McpTool(path = "/set_comment", method = "POST", description = "Set a listing comment of a given kind at ANY address (data or code). type = plate|pre|eol|post|repeatable (aliases: decompiler=pre, disassembly=eol). Plate writes surface structural warnings and flush the decompiler cache. Symmetric writer for get_comment; replaces the former set_plate_comment / set_decompiler_comment / set_disassembly_comment.", category = "comment", access = ToolAccess.WRITE)
+    @McpTool(path = "/set_comment", method = "POST", description = "Set a listing comment at ANY address (data or code), or a structure data type's description. type = plate|pre|eol|post|repeatable|struct (aliases: decompiler=pre, disassembly=eol). For type=struct, pass struct_name instead of address; comment is the description text, and an empty string clears it without changing fields or layout. Read structure descriptions with get_struct_layout, listing comments with get_comment. Plate writes surface structural warnings and flush the decompiler cache.", category = "comment", access = ToolAccess.WRITE)
     public Response setComment(
-            @Param(value = "address", paramType = "address", source = ParamSource.BODY,
-                   description = "Address in the program (data or code). 0x<hex> or <space>:<hex>.") Address addr,
+            @Param(value = "address", paramType = "address", source = ParamSource.BODY, defaultValue = "",
+                   description = "Address in the program (data or code). 0x<hex> or <space>:<hex>. Required unless type=struct.") Address addr,
             @Param(value = "comment", source = ParamSource.BODY, allowEmpty = true,
-                   description = "Comment text. An empty string clears this comment kind at the address.") String comment,
+                   description = "Comment text, or structure description for type=struct. An empty string clears it.") String comment,
             @Param(value = "type", source = ParamSource.BODY, defaultValue = "plate",
-                   description = "Comment kind: plate | pre | eol | post | repeatable (default plate)") String type,
-            @Param(value = "program", defaultValue = "") Program program) {
+                   description = "Comment kind: plate | pre | eol | post | repeatable | struct (default plate)") String type,
+            @Param(value = "program", defaultValue = "") Program program,
+            @Param(value = "struct_name", source = ParamSource.BODY, defaultValue = "",
+                   description = "Required for type=struct: existing structure name or full category path, e.g. /Types/MyStruct. Address is ignored in this mode.") String structName) {
         String t = (type == null || type.trim().isEmpty()) ? "plate" : type.trim().toLowerCase();
+        if (t.equals("struct")) {
+            return new DataTypeService(programProvider, threadingStrategy).setStructDescription(structName, comment, program);
+        }
         int ct;
         switch (t) {
             case "plate":                 ct = CodeUnit.PLATE_COMMENT;      break;
@@ -192,7 +197,7 @@ public class CommentService {
             case "post":                  ct = CodeUnit.POST_COMMENT;       break;
             case "repeatable":            ct = CodeUnit.REPEATABLE_COMMENT; break;
             default:
-                return Response.err("Unknown comment type: " + type + " (use plate|pre|eol|post|repeatable)");
+                return Response.err("Unknown comment type: " + type + " (use plate|pre|eol|post|repeatable|struct)");
         }
         return setCommentAtAddress(addr, comment, ct, "Set " + t + " comment", program);
     }
@@ -202,7 +207,7 @@ public class CommentService {
      */
     @McpTool(path = "/batch_set_comments", method = "POST", description = "Set multiple comments in one operation. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.", category = "comment", access = ToolAccess.WRITE)
     public Response batchSetComments(
-            @Param(value = "address", paramType = "address", source = ParamSource.BODY,
+            @Param(value = "address", paramType = "address", source = ParamSource.BODY, defaultValue = "",
                    description = "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> "
                                + "(e.g., mem:1000, code:ff00). Note: some programs — particularly "
                                + "embedded/microcontroller targets — are not address-space-agnostic; "
@@ -223,7 +228,32 @@ public class CommentService {
                                + "that address's EOL comment.") List<Map<String, String>> disassemblyComments,
             @Param(value = "plate_comment", source = ParamSource.BODY, defaultValue = "null",
                    description = "Plate comment text. Omit to leave existing plate untouched. Pass empty string to explicitly clear.") String plateComment,
-            @Param(value = "program", defaultValue = "") Program program) {
+            @Param(value = "program", defaultValue = "") Program program,
+            @Param(value = "comments", source = ParamSource.BODY, defaultValue = "[]", description = "Atomic generic [{address,comment},...]; empty/null comments clear") List<Map<String, String>> comments,
+            @Param(value = "comment_type", source = ParamSource.BODY, defaultValue = "decompiler", description = "eol/disassembly, pre/decompiler, post, plate or repeatable for generic comments") String commentType) {
+
+        if (comments != null && !comments.isEmpty()) {
+            int type;
+            switch (commentType) {
+                case "eol": case "disassembly": type = CodeUnit.EOL_COMMENT; break;
+                case "pre": case "decompiler": type = CodeUnit.PRE_COMMENT; break;
+                case "post": type = CodeUnit.POST_COMMENT; break;
+                case "plate": type = CodeUnit.PLATE_COMMENT; break;
+                case "repeatable": type = CodeUnit.REPEATABLE_COMMENT; break;
+                default: return Response.err("Unsupported comment_type: " + commentType);
+            }
+            return BatchOperations.run(program, threadingStrategy, "Set comments", comments, item -> {
+                Address at = BatchOperations.requireAddress(program, item.get("address"));
+                if (!item.containsKey("comment")) throw new IllegalArgumentException("comment is required; use null or an empty string to clear");
+                String comment = item.get("comment");
+                if (type == CodeUnit.PLATE_COMMENT) {
+                    Response rejected = globalPlateRejection(program, at, comment);
+                    if (rejected != null) return rejected;
+                }
+                program.getListing().setComment(at, type, comment == null || comment.isEmpty() ? null : comment);
+                return Response.success("Set comment at " + at);
+            });
+        }
 
 
         // Pre-flight plate-quality gate (option B enforcement). When the
@@ -239,23 +269,8 @@ public class CommentService {
                 && plateComment != null
                 && !plateComment.equals("null")
                 && !plateComment.isEmpty()) {
-            Function preFunc = program.getFunctionManager().getFunctionAt(functionAddress);
-            if (preFunc == null) {
-                Data preData = program.getListing().getDefinedDataAt(functionAddress);
-                if (preData != null) {
-                    String[] plateIssue = NamingConventions.checkGlobalPlateComment(plateComment);
-                    if (plateIssue != null) {
-                        return Response.ok(JsonHelper.mapOf(
-                                "status", "rejected",
-                                "error", plateIssue[0],
-                                "address", functionAddress,
-                                "first_line", plateIssue[1],
-                                "message", "Plate-comment first line must be a >=4-word summary describing what the global represents.",
-                                "suggestion", "Replace with a one-liner like 'Bitmap of currently-active quests for the player' or 'Pointer to the head of the linked unit list.'"
-                        ));
-                    }
-                }
-            }
+            Response rejected = globalPlateRejection(program, functionAddress, plateComment);
+            if (rejected != null) return rejected;
         }
 
         record BatchCommentCounts(int decompilerCount, int disassemblyCount, boolean plateSet, int overwrittenCount) {}
@@ -375,7 +390,21 @@ public class CommentService {
         return Response.ok(resultMap);
     }
 
+    public Response batchSetComments(Address functionAddress, List<Map<String, String>> decompilerComments,
+                                     List<Map<String, String>> disassemblyComments, String plateComment, Program program) {
+        return batchSetComments(functionAddress, decompilerComments, disassemblyComments, plateComment, program, List.of(), "decompiler");
+    }
 
+    private static Response globalPlateRejection(Program program, Address address, String comment) {
+        if (comment == null || comment.isEmpty() || program.getFunctionManager().getFunctionAt(address) != null
+                || program.getListing().getDefinedDataAt(address) == null) return null;
+        String[] issue = NamingConventions.checkGlobalPlateComment(comment);
+        if (issue == null) return null;
+        return Response.ok(JsonHelper.mapOf(
+            "status", "rejected", "error", issue[0], "address", address.toString(), "first_line", issue[1],
+            "message", "Plate-comment first line must be a >=4-word summary describing what the global represents.",
+            "suggestion", "Replace with a one-liner like 'Bitmap of currently-active quests for the player' or 'Pointer to the head of the linked unit list.'"));
+    }
 
     /**
      * Clear all comments (plate, PRE, EOL) within a function's address range.

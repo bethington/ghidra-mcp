@@ -463,8 +463,12 @@ async def import_file(
 
     if data.get("data", {}).get("analyzing") and ctx is not None:
         program_name = data["data"].get("name", "unknown")
-        # Capture the session before the tool call returns
-        session = ctx.request_context.session
+        # Capture the client before the tool call returns. A handshake-era
+        # client has a connection that outlives this request and can take a
+        # notifications/message later; a 2026-07-28 client has none (logging is
+        # request-scoped there and this request is about to end), so the
+        # completion is only logged here.
+        target = state.notification_target(ctx.request_context.session)
 
         async def _poll_analysis():
             """Poll analysis_status until analysis completes, then send log notification."""
@@ -478,10 +482,10 @@ async def import_file(
                     status_data = status.get("data", status)
                     if not status_data.get("analyzing", True):
                         fn_count = status_data.get("function_count", "?")
-                        await session.send_log_message(
-                            level="info",
-                            data=f"Analysis complete for {program_name}: {fn_count} functions found",
-                        )
+                        message = f"Analysis complete for {program_name}: {fn_count} functions found"
+                        logger.info(message)
+                        if target is not None:
+                            await _send_log(target, "info", message)
                         return
                 except Exception as e:
                     logger.debug(f"Analysis poll error for {program_name}: {e}")
@@ -490,6 +494,34 @@ async def import_file(
         asyncio.create_task(_poll_analysis())
 
     return result
+
+
+async def _send_log(target, level: str, data: str) -> None:
+    """Send ``notifications/message`` to a handshake-era client, best-effort.
+
+    Written out rather than calling ``Connection.log``, which mcp 2.x marks
+    deprecated with the 2026-07-28 logging capability and would warn on every
+    call; the wire message is the same.
+    """
+    if state.is_connection(target):
+        await target.notify("notifications/message", {"level": level, "data": data})
+    else:
+        await target.send_log_message(level=level, data=data)
+
+
+def _fetch_schema_or_raise(connection: state.ConnectionSnapshot) -> list[dict]:
+    """Fetch the tool schema, treating an empty one as a failed connect.
+
+    A server that answers /mcp/schema with no tools is not ready. Reporting
+    success would stop the background retry with no analysis tools
+    registered, which is the false success in #640. Facade mode is
+    unaffected: it caches a nonempty schema and registers nothing by
+    design, and that still counts as connected.
+    """
+    schema = registry._fetch_schema(connection=connection)
+    if not schema:
+        raise RuntimeError("Server returned an empty tool schema")
+    return schema
 
 
 def _auto_connect(project: str | None = None) -> bool:
@@ -510,7 +542,7 @@ def _auto_connect(project: str | None = None) -> bool:
             )
             logger.info(f"Auto-connecting via UDS to {inst.get('project') or 'unknown'}")
             try:
-                schema = registry._fetch_schema(connection=candidate)
+                schema = _fetch_schema_or_raise(candidate)
                 with state._tool_registry_lock:
                     count = registry.register_tools_from_schema(
                         schema,
@@ -539,7 +571,7 @@ def _auto_connect(project: str | None = None) -> bool:
                 f"{inst.get('project') or 'unknown'} (UDS unavailable on this Python)"
             )
             try:
-                schema = registry._fetch_schema(connection=candidate)
+                schema = _fetch_schema_or_raise(candidate)
                 with state._tool_registry_lock:
                     count = registry.register_tools_from_schema(
                         schema,
@@ -576,7 +608,7 @@ def _auto_connect(project: str | None = None) -> bool:
         return False
     try:
         candidate = state.build_connection_snapshot(mode="tcp", active_tcp=tcp_url)
-        schema = registry._fetch_schema(connection=candidate)
+        schema = _fetch_schema_or_raise(candidate)
         with state._tool_registry_lock:
             count = registry.register_tools_from_schema(
                 schema,

@@ -35,7 +35,7 @@ public class VariableConsolidationGhidraTest {
         }
     }
     @Before public void setup() throws Exception {
-        builder = new ProgramBuilder("variable-consolidation", ProgramBuilder._X86, "gcc", this);
+        builder = GhidraTestPrograms.builder("variable-consolidation", ProgramBuilder._X86, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 32);
         builder.setBytes("0x1000", "c3");

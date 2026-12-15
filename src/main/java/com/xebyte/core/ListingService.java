@@ -493,7 +493,11 @@ public class ListingService {
         }
     }
 
-    @McpTool(path = "/list_strings", description = "List defined strings with optional filter", category = "listing", access = ToolAccess.READ_ONLY)
+    @McpTool(path = "/list_strings",
+        description = "List top-level defined strings with optional substring filter and minimum length "
+            + "filter (min_length, default 4, with >=80% printable ASCII quality check). "
+            + "Iterates top-level defined data only (does not descend into nested struct fields).",
+        category = "listing", access = ToolAccess.READ_ONLY)
     public Response listDefinedStrings(
             @Param(value = "offset", defaultValue = "0",
                    description = "Number of entries to skip before this page starts; 0 begins at the "
@@ -504,7 +508,16 @@ public class ListingService {
                                + "negative value for no limit; `total` in the response always reports the "
                                + "full unpaged count.") int limit,
             @Param(value = "filter", description = "Substring filter", defaultValue = "") String filter,
+            @Param(value = "min_length", defaultValue = "4",
+                   description = "Minimum length in CHARACTERS of decoded text (not bytes on disk). "
+                               + "Default 4 drops one- to three-character fragments; pass 1 to include "
+                               + "short strings or 0 for no length limit. Still applies the >=80% "
+                               + "printable ASCII quality check.") int minLength,
             @Param(value = "program", defaultValue = "") Program program) {
+        if (minLength < 0) {
+            return Response.err("min_length must be >= 0");
+        }
+
         List<Map<String, Object>> strings = new ArrayList<>();
         DataIterator dataIt = program.getListing().getDefinedData(true);
 
@@ -514,7 +527,7 @@ public class ListingService {
             if (data != null && ServiceUtils.isStringData(data)) {
                 String value = data.getValue() != null ? data.getValue().toString() : "";
 
-                if (!ServiceUtils.isQualityString(value)) {
+                if (!ServiceUtils.isQualityString(value, minLength)) {
                     continue;
                 }
 
@@ -528,8 +541,9 @@ public class ListingService {
             }
         }
         // An empty result is a normal outcome, not an error: quality filtering
-        // (>=4 chars, 80% printable) legitimately rejects everything in some
-        // programs. Callers read count==0 rather than parsing a prose message.
+        // (>= min_length chars, >= 80% printable ASCII) legitimately rejects
+        // everything in some programs. Callers read count==0 rather than parsing
+        // a prose message.
         return ServiceUtils.paged("strings", strings, offset, limit);
     }
 

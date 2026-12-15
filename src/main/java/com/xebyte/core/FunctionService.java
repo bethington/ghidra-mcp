@@ -14,6 +14,12 @@ import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.Pointer;
 import ghidra.program.model.data.Structure;
+import ghidra.program.model.data.TypeDef;
+import ghidra.program.model.data.TypedefDataType;
+import ghidra.program.model.data.PointerDataType;
+import ghidra.program.model.data.PointerType;
+import ghidra.program.model.data.ComponentOffsetSettingsDefinition;
+import ghidra.program.database.data.PointerTypedefInspector;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.lang.InjectPayload;
@@ -756,29 +762,37 @@ Map<String, Object> out = new LinkedHashMap<>();
     /**
      * Rename a function by its address.
      */
-    @McpTool(path = "/rename_function", method = "POST", description = "Rename a function identified by name OR address. Runs the full naming-quality gate (verb-tier specificity + token-subset collision) with an optional strict_mode override. Replaces rename_function_by_address.", category = "function", access = ToolAccess.WRITE)
+    @McpTool(path = "/rename_function", method = "POST", description = "Rename a function identified by name OR address. Enforces naming quality with an optional strict_mode override; token-subset similarity is advisory only. Replaces rename_function_by_address.", category = "function", access = ToolAccess.WRITE)
     public Response renameFunctionByAddress(
-            @Param(value = "old_name", source = ParamSource.BODY,
+            @Param(value = "old_name", source = ParamSource.BODY, defaultValue = "",
                    aliases = {"function_address", "function", "oldName"},
                    description = "Function name or address to rename. Address accepts 0x<hex> or "
                                + "<space>:<hex> (e.g., mem:1000, code:ff00); a plain name resolves by exact "
                                + "function name.") Function targetFunc,
-            @Param(value = "new_name", source = ParamSource.BODY,
+            @Param(value = "new_name", source = ParamSource.BODY, defaultValue = "",
                    description = "New function name in PascalCase, verb first: GetPlayerHealth, not "
                                + "get_player_health and not PlayerHealth. An UPPERCASE module prefix is "
                                + "allowed and validated separately (MODULE_GetValue). The quality "
                                + "gate rejects a vague verb carrying fewer than two specifier tokens "
                                + "(ProcessData), a single-token name (Get), a weak-noun-only name "
-                               + "(GetInfo), and a name whose tokens are a strict subset of an existing "
-                               + "function's within the same module prefix. strict_mode downgrades those "
-                               + "rejections to warnings.") String newName,
+                               + "(GetInfo). Token-subset similarity to another function within the same "
+                               + "module prefix produces only an advisory warning, never a rejection. "
+                               + "strict_mode=warn downgrades naming-quality rejections to warnings.") String newName,
             @Param(value = "program", defaultValue = "") Program program,
             @Param(value = "strict_mode", source = ParamSource.BODY, defaultValue = "",
                    description = "Optional per-call override for naming enforcement: 'enforce' (reject "
                                + "low-quality names), 'warn' (write goes through with warnings), or 'off' "
                                + "(skip validation entirely). Omit to use the project/global setting.")
-                    String strictModeArg) {
-        
+                    String strictModeArg,
+            @Param(value = "renames", source = ParamSource.BODY, defaultValue = "[]", description = "Atomic multi-function renames: [{address,new_name},...]; uses the same naming gates as single mode") List<Map<String, String>> renames) {
+        if (renames != null && !renames.isEmpty()) {
+            return BatchOperations.run(program, threadingStrategy, "Rename functions", renames,
+                item -> renameFunctionByAddress(batchItemFunction(program, item), item.get("new_name"), program, strictModeArg, List.of()));
+        }
+
+        if (targetFunc == null) {
+            return Response.err("Function address or name is required");
+        }
 
         if (newName == null || newName.isEmpty()) {
             return Response.err("New function name is required");
@@ -794,9 +808,9 @@ Map<String, Object> out = new LinkedHashMap<>();
         List<String> enforcementWarnings = new ArrayList<>();
 
         // ---- Q1-Q5 validator gate (defense in depth) ----------------------
-        // Hard-reject names that fail verb-tier specificity (Q2/Q4) or
-        // collide via token-subset with another function in this program
-        // (Q3/Q4). Auto-generated names are exempt — the model may
+        // Hard-reject names that fail verb-tier specificity (Q2/Q4).
+        // Token overlap alone cannot establish a semantic collision.
+        // Auto-generated names are exempt — the model may
         // legitimately restore one in rare recovery flows.
         if (!ServiceUtils.isAutoGeneratedName(newName)) {
             NamingConventions.NameQualityResult quality =
@@ -820,11 +834,12 @@ Map<String, Object> out = new LinkedHashMap<>();
             String collidesWith =
                     NamingConventions.findTokenSubsetCollision(newName, existingNames);
             if (collidesWith != null) {
-                Map<String, Object> rejection = tokenSubsetCollisionRejection(newName, collidesWith);
-                if (enforceStrictNaming) {
-                    return Response.ok(rejection);
-                }
-                enforcementWarnings.add(disabledEnforcementWarning(rejection));
+                enforcementWarnings.add("Advisory name similarity: '" + newName
+                        + "' and '" + collidesWith + "' have overlapping token sets. "
+                        + "This is not a symbol collision; shared tokens may describe related "
+                        + "functions with distinct behavior. If the two really do the same thing, "
+                        + "add a token that says how they differ (for example Broadcast, Local, "
+                        + "ByIndex, ForPlayer or WithRetry).");
             }
             // ---- Function ID gate --------------------------------------
             // Refuse to bury an authoritative library identification under a
@@ -862,8 +877,22 @@ Map<String, Object> out = new LinkedHashMap<>();
         }
     }
 
-    
+    public Response renameFunctionByAddress(Function targetFunc, String newName, Program program, String strictModeArg) {
+        return renameFunctionByAddress(targetFunc, newName, program, strictModeArg, List.of());
+    }
 
+    private static Function batchItemFunction(Program program, Map<String, String> item) {
+        String reference = item.getOrDefault("address", item.get("old_name"));
+        if (reference == null || reference.isBlank()) {
+            throw new Refusal("Item requires address");
+        }
+
+        ServiceUtils.FunctionOrError found = ServiceUtils.getFunctionOrError(program, reference.trim());
+        if (found.function() == null) {
+            throw new Refusal(found.message());
+        }
+        return found.function();
+    }
 
 
     /**
@@ -919,25 +948,6 @@ Map<String, Object> out = new LinkedHashMap<>();
                 "rejected_name", rejectedName,
                 "message", quality.message,
                 "suggestion", quality.suggestion
-        );
-    }
-
-    private static Map<String, Object> tokenSubsetCollisionRejection(
-            String rejectedName, String collidesWith) {
-        return JsonHelper.mapOf(
-                "status", "rejected",
-                "error", "name_collision",
-                "issue", "token_subset_duplicate",
-                "rejected_name", rejectedName,
-                "conflicts_with", collidesWith,
-                "message", "Token-subset collision: '" + rejectedName + "' shares the same token set "
-                        + "as existing function '" + collidesWith + "' in this program. "
-                        + "Names that differ only by an added/removed trailing token are usually "
-                        + "a sign that the function needs a more meaningful distinguisher.",
-                "suggestion", "Pick a name with a distinguishing token that captures *why* this "
-                        + "function differs from '" + collidesWith + "' (e.g., add 'Broadcast', "
-                        + "'Local', 'ByIndex', 'ForPlayer', 'WithRetry', ...) rather than just "
-                        + "trimming/extending '" + collidesWith + "'."
         );
     }
 
@@ -1664,6 +1674,118 @@ Map<String, Object> out = new LinkedHashMap<>();
             return setFunctionThisType(func, newType, program);
         }
         return setLocalVariableType(func, variableName, newType, program);
+    }
+
+    @McpTool(path = "/adjust_pointer_offset", method = "POST",
+            description = "Apply Ghidra's Adjust Pointer Offset to a pointer variable, including 'this'. Creates a pointer typedef with a component offset so decompilation can render ADJ(pointer). The offset is the pointer's signed byte displacement from the start of base_type, NOT the adjustment instruction's delta. Preserves pointer width and storage. An implicit auto-parameter requires custom storage; this function-wide change is reported. Existing typedefs with different settings are rejected, not overwritten.",
+            category = "function", access = ToolAccess.WRITE)
+    public Response adjustPointerOffset(
+            @Param(value = "function_address", paramType = "address", source = ParamSource.BODY,
+                    description = "Function entry address (0x<hex> or <space>:<hex>).") String functionAddress,
+            @Param(value = "variable_name", source = ParamSource.BODY,
+                    description = "Pointer local or parameter name exactly as shown by the decompiler, including 'this'.") String variableName,
+            @Param(value = "base_type", source = ParamSource.BODY,
+                    description = "Containing data type, not a pointer; use a full category path to disambiguate. For a secondary base at byte 36, use the complete object type.") String baseType,
+            @Param(value = "component_offset", source = ParamSource.BODY,
+                    description = "Signed byte displacement from the containing object start, decimal or hex (36 or 0x24). For this -= 36, pass positive 36. Zero creates an unshifted pointer typedef.") String offsetText,
+            @Param(value = "name", source = ParamSource.BODY, defaultValue = "",
+                    description = "Reusable pointer typedef name. Omit for a name derived from the containing type, offset and pointer width. Created in base_type's category.") String name,
+            @Param(value = "program", defaultValue = "") Program program) {
+        if (functionAddress == null || functionAddress.isBlank()) return Response.err("Function address is required");
+        if (variableName == null || variableName.isBlank()) return Response.err("Variable name is required");
+        if (baseType == null || baseType.isBlank()) return Response.err("Base type is required");
+        final int offset;
+        try {
+            offset = Math.toIntExact(Long.decode(offsetText == null ? "" : offsetText.trim()));
+        } catch (Exception e) {
+            return Response.err("Invalid pointer offset: " + offsetText);
+        }
+        Address address = ServiceUtils.parseAddress(program, functionAddress);
+        if (address == null) return Response.err(ServiceUtils.getLastParseError());
+        try {
+            return threadingStrategy.executeRead(() -> {
+                Function function = ServiceUtils.getFunctionForAddress(program, address);
+                if (function == null) return Response.err("No function at address: " + functionAddress);
+                DecompileResults results = decompileFunction(function, program);
+                if (results == null || !results.decompileCompleted() || results.getHighFunction() == null) {
+                    return Response.err("Decompilation failed for function at " + functionAddress);
+                }
+                HighSymbol symbol = findSymbolByName(results.getHighFunction(), variableName);
+                if (symbol == null || symbol.isGlobal()) return Response.err("Pointer variable not found: " + variableName);
+                DataType current = symbol.getDataType();
+                if (current instanceof TypeDef typedef) current = typedef.getBaseDataType();
+                if (!(current instanceof Pointer)) return Response.err("Variable is not a pointer: " + variableName);
+                final int pointerSize = current.getLength();
+                return threadingStrategy.executeWrite(program, "Adjust pointer offset", () -> {
+                    DataTypeManager dtm = program.getDataTypeManager();
+                    DataType parent = baseType.startsWith("/") ? dtm.getDataType(baseType) : null;
+                    if (parent == null) {
+                        parent = ServiceUtils.resolveDataType(dtm, baseType);
+                    }
+                    if (parent == null) throw new IllegalArgumentException("Could not resolve base type: " + baseType);
+                    DataType unwrapped = parent instanceof TypeDef typedef ? typedef.getBaseDataType() : parent;
+                    if (unwrapped instanceof Pointer || parent.getLength() <= 0) {
+                        throw new IllegalArgumentException("base_type must be a fixed-length containing type, not a pointer");
+                    }
+                    String typeName = name == null || name.isBlank()
+                        ? parent.getName() + (offset < 0 ? "_ptrminus_" : "_ptr_")
+                            + Math.abs((long) offset) + "_" + pointerSize : name;
+                    DataType existing = dtm.getDataType(parent.getCategoryPath(), typeName);
+                    TypeDef shifted;
+                    if (existing != null) {
+                        if (!(existing instanceof TypeDef typedef)
+                                || !(typedef.getDataType() instanceof Pointer pointer)
+                                || pointer.getLength() != pointerSize || pointer.getDataType() == null
+                                || !pointer.getDataType().equals(parent)
+                                || PointerTypedefInspector.hasPointerBitShift(typedef)
+                                || PointerTypedefInspector.hasPointerBitMask(typedef)
+                                || PointerTypedefInspector.getPointerType(typedef) != PointerType.DEFAULT
+                                || PointerTypedefInspector.getPointerAddressSpace(typedef, program.getAddressFactory()) != null
+                                || PointerTypedefInspector.getPointerComponentOffset(typedef) != offset) {
+                            throw new IllegalArgumentException("Data type already exists with different pointer settings: " + existing.getPathName());
+                        }
+                        shifted = (TypeDef) existing;
+                    } else {
+                        shifted = (TypeDef) dtm.resolve(new TypedefDataType(parent.getCategoryPath(), typeName,
+                            new PointerDataType(parent, pointerSize)), null);
+                        ComponentOffsetSettingsDefinition.DEF.setValue(shifted.getDefaultSettings(), offset);
+                    }
+                    boolean customStorageEnabled = false;
+                    boolean parameterUpdated = false;
+                    if (symbol.isParameter()) {
+                        Parameter parameter = function.getParameter(symbol.getCategoryIndex());
+                        if (parameter != null && parameter.isAutoParameter()) {
+                            // Auto-'this' derives its type from the class. Materialize it before
+                            // retyping, otherwise Ghidra rejects or regenerates the shifted type.
+                            function.setCustomVariableStorage(true);
+                            customStorageEnabled = true;
+                            parameter = function.getParameter(symbol.getCategoryIndex());
+                        }
+                        if (parameter != null && parameter.getVariableStorage().compareTo(symbol.getStorage()) == 0) {
+                            parameter.setDataType(shifted, SourceType.USER_DEFINED);
+                            parameterUpdated = true;
+                        }
+                    }
+                    if (!parameterUpdated) {
+                        HighFunctionDBUtil.updateDBVariable(symbol, null, shifted, SourceType.USER_DEFINED);
+                    }
+                    Variable persisted = HighFunctionDBUtil.getFunctionVariable(symbol);
+                    if (persisted == null || !(persisted.getDataType() instanceof TypeDef actual)
+                            || PointerTypedefInspector.getPointerComponentOffset(actual) != offset
+                            || !actual.equals(shifted)) {
+                        throw new IllegalStateException("Shifted pointer could not be read back after the write");
+                    }
+                    return Response.ok(JsonHelper.mapOf("status", "success", "variable_name", variableName,
+                        "type_name", shifted.getName(), "type_path", shifted.getPathName(),
+                        "base_type", parent.getPathName(), "offset",
+                        PointerTypedefInspector.getPointerComponentOffset(actual),
+                        "pointer_size", actual.getLength(), "custom_storage_enabled", customStorageEnabled,
+                        "message", "Applied relative pointer type; re-decompile to see ADJ() where the containing object is accessed."));
+                });
+            });
+        } catch (Exception e) {
+            return Response.err("adjust_pointer_offset failed: " + e.getMessage());
+        }
     }
 
     static DataType resolveThisPointerType(DataTypeManager dtm, String thisType) {
@@ -2785,7 +2907,7 @@ Map<String, Object> out = new LinkedHashMap<>();
      */
     @McpTool(path = "/create_function", method = "POST", description = "Create function at address. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.", category = "function", access = ToolAccess.WRITE)
     public Response createFunctionAtAddress(
-            @Param(value = "address", paramType = "address", source = ParamSource.BODY,
+            @Param(value = "address", paramType = "address", source = ParamSource.BODY, defaultValue = "",
                    description = "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> "
                                + "(e.g., mem:1000, code:ff00). Note: some programs — particularly "
                                + "embedded/microcontroller targets — are not address-space-agnostic; "
@@ -2793,14 +2915,23 @@ Map<String, Object> out = new LinkedHashMap<>();
                                + "address is unambiguous.") Address addr,
             @Param(value = "name", source = ParamSource.BODY, defaultValue = "",
                    description = "Optional name for the new function; leave empty to keep Ghidra's "
-                               + "generated FUN_<address>. Written directly, so the naming-quality gate "
-                               + "does not run here — use rename_function if you want it to.") String name,
+                                + "generated FUN_<address>. Written directly, so the naming-quality gate "
+                                + "does not run for new functions. Renaming an existing entry uses "
+                                + "rename_function's naming-quality gate.") String name,
             @Param(value = "disassemble_first", source = ParamSource.BODY, defaultValue = "true",
                    description = "True (the default) disassembles the entry address first when no "
                                + "instruction exists there, which is what lets you create a function over "
-                               + "raw undefined bytes. False requires the address to be disassembled "
+                                + "raw undefined bytes. False requires the address to be disassembled "
                                + "already; function creation fails otherwise.") boolean disassembleFirst,
-            @Param(value = "program", defaultValue = "") Program program) {
+            @Param(value = "program", defaultValue = "") Program program,
+            @Param(value = "items", source = ParamSource.BODY, defaultValue = "[]", description = "Atomic batch [{address,name?},...]; existing entry functions are renamed when a name is supplied") List<Map<String, String>> functions) {
+        if (functions != null && !functions.isEmpty()) {
+            return BatchOperations.run(program, threadingStrategy, "Create functions", functions,
+                item -> createFunctionAtAddress(item.get("address") == null ? null
+                        : ServiceUtils.parseAddress(program, item.get("address")),
+                    item.get("name"), disassembleFirst, program, List.of()));
+        }
+
         if (addr == null) {
             return Response.err("address parameter required");
         }
@@ -2813,7 +2944,20 @@ Map<String, Object> out = new LinkedHashMap<>();
                 // Check if a function already exists at this address
                 Function existing = program.getFunctionManager().getFunctionAt(addr);
                 if (existing != null) {
-                    throw new Refusal("Function already exists at " + addr.toString() + ": " + existing.getName());
+                    if (name != null && !name.isBlank() && !name.equals(existing.getName())) {
+                        Response renamed = renameFunctionByAddress(existing, name, program, null, List.of());
+                        if (renamed instanceof Response.Err error) {
+                            throw new Refusal(error.message());
+                        }
+                        if (renamed instanceof Response.Ok ok && ok.data() instanceof Map<?, ?> renamedData
+                                && "rejected".equals(renamedData.get("status"))) {
+                            Map<String, Object> rejected = new LinkedHashMap<>();
+                            renamedData.forEach((key, value) -> rejected.put(String.valueOf(key), value));
+                            return rejected;
+                        }
+                    }
+                    return new LinkedHashMap<>(JsonHelper.mapOf("status", "success", "address", addr.toString(),
+                        "function_name", existing.getName(), "existing", true));
                 }
 
                 // Optionally disassemble first
@@ -2822,6 +2966,9 @@ Map<String, Object> out = new LinkedHashMap<>();
                         AddressSet addrSet = new AddressSet(addr, addr);
                         ghidra.app.cmd.disassemble.DisassembleCommand disCmd =
                             new ghidra.app.cmd.disassemble.DisassembleCommand(addrSet, null, true);
+                        // No auto-analysis (#685): the function is created explicitly below, and
+                        // analysis queued here would outlive a dry run's rollback.
+                        disCmd.enableCodeAnalysis(false);
                         if (!disCmd.applyTo(program, ghidra.util.task.TaskMonitor.DUMMY)) {
                             throw new Refusal("Failed to disassemble at " + addr.toString() + ": " + disCmd.getStatusMsg());
                         }
@@ -2891,7 +3038,7 @@ Map<String, Object> out = new LinkedHashMap<>();
      * @param restrictToExecuteMemory If true, restricts disassembly to executable memory (default: true)
      * @return JSON result with disassembly status
      */
-    @McpTool(path = "/disassemble_bytes", method = "POST", description = "Disassemble a range of bytes. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution. Returns the disassembled instruction text (mnemonic + operands + bytes) when `include_instructions` is true (default), so callers working on custom processor definitions (#205) can read back what Ghidra produced without a follow-up call.", category = "function", access = ToolAccess.WRITE)
+    @McpTool(path = "/disassemble_bytes", method = "POST", description = "Disassemble a range of bytes. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution. Returns the disassembled instruction text (mnemonic + operands + bytes) when `include_instructions` is true (default), so callers working on custom processor definitions (#205) can read back what Ghidra produced without a follow-up call. It lays down only the instructions asked for and does not start auto-analysis: no function is created, so follow with create_function where one is wanted.", category = "function", access = ToolAccess.WRITE)
     public Response disassembleBytes(
             @Param(value = "start_address", paramType = "address", source = ParamSource.BODY,
                    description = "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> "
@@ -2997,9 +3144,17 @@ Map<String, Object> out = new LinkedHashMap<>();
                     DisassembleCommand cmd =
                         new DisassembleCommand(addressSet, null, restrictToExecuteMemory);
 
-                    // Prevent auto-analysis cascade
                     cmd.setSeedContext(null);
                     cmd.setInitialContext(null);
+                    // No auto-analysis (#685). By default DisassembleCommand submits every new
+                    // instruction to the program's AutoAnalysisManager and, for a contiguous
+                    // range, can start that analysis on this request thread. Under dry_run the
+                    // rollback removed the code but the queued Function/Purge tasks still ran,
+                    // and their transactions made the next dry run refuse. This tool lays down
+                    // exactly the bytes asked for; creating functions is create_function's job.
+                    // Every DisassembleCommand site does the same; DisassemblyNeverQueuesAnalysisTest
+                    // holds them to it.
+                    cmd.enableCodeAnalysis(false);
 
                     if (cmd.applyTo(program, ghidra.util.task.TaskMonitor.DUMMY)) {
                         // Success - build result
