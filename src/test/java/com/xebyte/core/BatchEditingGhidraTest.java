@@ -33,7 +33,7 @@ public class BatchEditingGhidraTest {
         }
     }
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("batch-editing", ProgramBuilder._X86, "windows", this);
+        builder = GhidraTestPrograms.builder("batch-editing", ProgramBuilder._X86, "windows");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 256);
         builder.setBytes("0x1000", "c3");

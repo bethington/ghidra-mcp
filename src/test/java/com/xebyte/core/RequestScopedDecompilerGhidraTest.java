@@ -96,7 +96,7 @@ public class RequestScopedDecompilerGhidraTest {
      * per (target, caller) pair decompiles each caller three times.
      */
     private Program program() throws Exception {
-        ProgramBuilder builder = new ProgramBuilder("request-decompiler", ProgramBuilder._X86, this);
+        ProgramBuilder builder = GhidraTestPrograms.builder("request-decompiler", ProgramBuilder._X86);
         builders.add(builder);
         builder.createMemory(".text", hex(TARGET_BASE), 0x400);
         List<String> entries = new ArrayList<>();

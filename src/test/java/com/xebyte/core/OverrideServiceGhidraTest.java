@@ -32,7 +32,7 @@ public class OverrideServiceGhidraTest {
     }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("overrides", ProgramBuilder._X86, "windows", this);
+        builder = GhidraTestPrograms.builder("overrides", ProgramBuilder._X86, "windows");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x1100);
         builder.setBytes("0x1000", "e8 fb 0f 00 00 c3");

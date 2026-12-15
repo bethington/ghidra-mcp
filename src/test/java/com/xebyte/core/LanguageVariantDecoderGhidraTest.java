@@ -78,7 +78,7 @@ public class LanguageVariantDecoderGhidraTest {
     /** Build a throwaway program under {@code languageId} and inspect its bucket. */
     private static void withProgram(String name, String languageId, ProgramCheck check)
             throws Exception {
-        ProgramBuilder builder = new ProgramBuilder(name, languageId, null);
+        ProgramBuilder builder = GhidraTestPrograms.builder(name, languageId);
         try {
             ProgramDB program = builder.getProgram();
             List<ServiceUtils.VariantChoice> choices =

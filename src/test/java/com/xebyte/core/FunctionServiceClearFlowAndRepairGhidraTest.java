@@ -45,7 +45,7 @@ public class FunctionServiceClearFlowAndRepairGhidraTest {
 
     @Before
     public void setUp() throws Exception {
-        builder = new ProgramBuilder("clear-flow-repair", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("clear-flow-repair", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x1100);
 
@@ -208,8 +208,8 @@ public class FunctionServiceClearFlowAndRepairGhidraTest {
     private void configureTwoCallProgram(boolean targetsStartNoReturn) {
         builder.dispose();
         try {
-            builder = new ProgramBuilder("clear-flow-repair-two-calls", ProgramBuilder._X64,
-                "gcc", this);
+            builder = GhidraTestPrograms.builder("clear-flow-repair-two-calls", ProgramBuilder._X64,
+                "gcc");
             program = builder.getProgram();
             builder.createMemory(".text", "0x1000", 0x1100);
             // CALL 0x2000; CALL 0x2010; MOV EAX,1; RET

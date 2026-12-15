@@ -47,7 +47,7 @@ public class RenameSymbolStrictModeGhidraTest {
 
     @Before
     public void setUp() throws Exception {
-        builder = new ProgramBuilder("rename-symbol-strict", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("rename-symbol-strict", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".data", "0x4000", 0x100);
         builder.applyDataType("0x4010", new DWordDataType());

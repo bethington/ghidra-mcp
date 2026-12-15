@@ -37,7 +37,7 @@ public class DataTypeServiceGlobalProvenanceGhidraTest {
     }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("global-provenance-fixture", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("global-provenance-fixture", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".data", "0x10000", 0x1000);
         int tx = program.startTransaction("Fixture uninitialized blocks");

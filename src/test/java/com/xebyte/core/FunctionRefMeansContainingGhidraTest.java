@@ -54,7 +54,7 @@ public class FunctionRefMeansContainingGhidraTest {
 
     @Before
     public void setUp() throws Exception {
-        builder = new ProgramBuilder("fn-ref-interior", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("fn-ref-interior", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x200);
 

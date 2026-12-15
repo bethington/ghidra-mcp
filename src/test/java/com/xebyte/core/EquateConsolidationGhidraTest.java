@@ -35,7 +35,7 @@ public class EquateConsolidationGhidraTest {
     }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("equates", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("equates", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x100);
         // PUSH -1 (8-bit scalar); MOV EAX,3; MOV EBX,3; RET.

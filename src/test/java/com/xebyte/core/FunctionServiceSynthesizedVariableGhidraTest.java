@@ -54,7 +54,7 @@ public class FunctionServiceSynthesizedVariableGhidraTest {
     }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("ssa-type-fixture", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("ssa-type-fixture", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x1100);
         // Save source()'s result, null-check and pass it to consume(), then return it.

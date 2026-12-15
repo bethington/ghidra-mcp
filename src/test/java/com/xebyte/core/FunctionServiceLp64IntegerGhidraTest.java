@@ -27,7 +27,7 @@ public class FunctionServiceLp64IntegerGhidraTest {
     }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("lp64-integer-fixture", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("lp64-integer-fixture", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         DataOrganization organization = program.getDataTypeManager().getDataOrganization();
         assertEquals("LP64 pointer width", 8, organization.getPointerSize());
