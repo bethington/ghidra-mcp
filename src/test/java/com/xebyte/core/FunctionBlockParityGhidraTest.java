@@ -85,7 +85,7 @@ public class FunctionBlockParityGhidraTest {
 
     @Before
     public void setUp() throws Exception {
-        builder = new ProgramBuilder("parity", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("parity", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x1100);
         // caller: CALL 0x2000; TEST EAX,EAX; JZ +5; MOV EAX,1; RET

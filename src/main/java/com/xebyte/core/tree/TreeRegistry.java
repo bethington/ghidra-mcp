@@ -16,9 +16,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -552,6 +555,26 @@ public final class TreeRegistry {
     public void enqueue(Runnable job) {
         Objects.requireNonNull(job, "job");
         sweepExecutor.execute(job);
+    }
+
+    /**
+     * Test helper: {@link #clearForTests()}, after the background work that writes into tree
+     * directories has stopped, so a test can delete them. Adoption runs first and queues a
+     * debounced reconcile on the sweep thread; once the registry is cleared, a queued drain
+     * finds no tree and returns, and waiting out the sweep thread finishes one already writing.
+     */
+    public void quiesceForTests() throws InterruptedException {
+        await(adoptExecutor);
+        clearForTests();
+        await(sweepExecutor);
+    }
+
+    private static void await(ExecutorService executor) throws InterruptedException {
+        try {
+            executor.submit(() -> { }).get(30, TimeUnit.SECONDS);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IllegalStateException("Tree background work did not finish", e);
+        }
     }
 
     /** Test helper: drop all registrations without touching disk. */

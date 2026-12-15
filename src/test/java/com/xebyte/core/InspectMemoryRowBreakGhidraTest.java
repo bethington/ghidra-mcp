@@ -39,7 +39,7 @@ public class InspectMemoryRowBreakGhidraTest {
     }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("inspect-memory", ProgramBuilder._X86, "windows", this);
+        builder = GhidraTestPrograms.builder("inspect-memory", ProgramBuilder._X86, "windows");
         program = builder.getProgram();
         builder.createMemory(".data", "0x1000", 256);
         // "Usage: %s [OPTIO" then "N]\n" (5C 6E: a real backslash and n in the data) and a NUL.

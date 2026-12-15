@@ -356,7 +356,7 @@ Four tiers by cost and prerequisites:
    documented gaps plus 4 that need a program the recordings do not have). Read `tests/offline/README.md` before adding to it — the fake proves the bridge
    speaks the protocol and that shapes match the recordings; it proves nothing about what
    Ghidra does today, and a test that implies otherwise is worse than no test.
-3. **Real-Ghidra** (`src/test/java/com/xebyte/core/*GhidraTest.java`) — builds an actual `ProgramDB` via `ProgramBuilder`. Needs a Ghidra **installation** (`GHIDRA_INSTALL_DIR`) but no running server and no project. ~30s.
+3. **Real-Ghidra** (`src/test/java/com/xebyte/core/*GhidraTest.java`) — builds an actual `ProgramDB` via `GhidraTestPrograms.builder(...)`, never `new ProgramBuilder(..., this)`: `dispose()` only closes a program whose consumer is the builder, and each unclosed one kept ~5 MB in Ghidra's static `AutoAnalysisManager` map until the suite outgrew Gradle's 512 MB test heap (`TestProgramsAreBuiltHereTest` enforces it). Needs a Ghidra **installation** (`GHIDRA_INSTALL_DIR`) but no running server and no project. ~30s.
 4. **Integration** (`pytest tests/` + `./gradlew test`, or `mvn test`) — requires live Ghidra on port 8089 with a binary open. Slow and stateful.
 
 ### Match change → tests

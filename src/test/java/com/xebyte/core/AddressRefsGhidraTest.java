@@ -53,7 +53,7 @@ public class AddressRefsGhidraTest {
 
     @Before
     public void setUp() throws Exception {
-        builder = new ProgramBuilder("refs", ProgramBuilder._X64, "gcc", this);
+        builder = GhidraTestPrograms.builder("refs", ProgramBuilder._X64, "gcc");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x100);
         builder.createMemory(".rodata", "0x3000", 0x100);

@@ -21,7 +21,7 @@ public class AdjustPointerOffsetGhidraTest {
     @BeforeClass public static void initialize() throws Exception { OverrideServiceGhidraTest.initialize(); }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("pointer-adjustor", ProgramBuilder._X86, "windows", this);
+        builder = GhidraTestPrograms.builder("pointer-adjustor", ProgramBuilder._X86, "windows");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 256);
         builder.setBytes("0x1000", "83 e9 24 8b 01 c3");

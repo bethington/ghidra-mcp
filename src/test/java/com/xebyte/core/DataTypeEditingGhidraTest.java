@@ -30,7 +30,7 @@ public class DataTypeEditingGhidraTest {
         }
     }
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("type-editing", ProgramBuilder._X86, "windows", this);
+        builder = GhidraTestPrograms.builder("type-editing", ProgramBuilder._X86, "windows");
         program = builder.getProgram();
         builder.createMemory(".data", "0x1000", 256);
         HeadlessProgramProvider provider = new HeadlessProgramProvider();
@@ -293,7 +293,7 @@ public class DataTypeEditingGhidraTest {
     }
 
     @Test public void pointerAndLongSizesFollowTheTargetAbi() throws Exception {
-        ProgramBuilder wide = new ProgramBuilder("wide-types", ProgramBuilder._X64, "gcc", this);
+        ProgramBuilder wide = GhidraTestPrograms.builder("wide-types", ProgramBuilder._X64, "gcc");
         try {
             HeadlessProgramProvider provider = new HeadlessProgramProvider();
             provider.setCurrentProgram(wide.getProgram());
