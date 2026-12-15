@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "version": "7.1.0",
+  "version": "7.2.0",
   "tier": "release",
   "tiers_run": [
     "release"
   ],
   "result": "passed",
-  "source_fingerprint": "d80c1d2e09823b3da11a16c905e3facdc3edf477a57ccb9dc5f664cba6b8a6dd",
+  "source_fingerprint": "95c1853e1f4fe0ecda6589139213aa2a781558b6739dc89b727114d05bbecda0",
   "fingerprinted_paths": [
     "src/main/java",
     "python/bridge_mcp_ghidra",
@@ -17,5 +17,5 @@
     "build.gradle"
   ],
   "ghidra_version": "12.2",
-  "recorded_utc": "2026-11-18T19:30:17Z"
+  "recorded_utc": "2026-12-15T05:16:06Z"
 }
