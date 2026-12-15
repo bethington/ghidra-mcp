@@ -2966,6 +2966,9 @@ Map<String, Object> out = new LinkedHashMap<>();
                         AddressSet addrSet = new AddressSet(addr, addr);
                         ghidra.app.cmd.disassemble.DisassembleCommand disCmd =
                             new ghidra.app.cmd.disassemble.DisassembleCommand(addrSet, null, true);
+                        // No auto-analysis (#685): the function is created explicitly below, and
+                        // analysis queued here would outlive a dry run's rollback.
+                        disCmd.enableCodeAnalysis(false);
                         if (!disCmd.applyTo(program, ghidra.util.task.TaskMonitor.DUMMY)) {
                             throw new Refusal("Failed to disassemble at " + addr.toString() + ": " + disCmd.getStatusMsg());
                         }
@@ -3035,7 +3038,7 @@ Map<String, Object> out = new LinkedHashMap<>();
      * @param restrictToExecuteMemory If true, restricts disassembly to executable memory (default: true)
      * @return JSON result with disassembly status
      */
-    @McpTool(path = "/disassemble_bytes", method = "POST", description = "Disassemble a range of bytes. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution. Returns the disassembled instruction text (mnemonic + operands + bytes) when `include_instructions` is true (default), so callers working on custom processor definitions (#205) can read back what Ghidra produced without a follow-up call.", category = "function", access = ToolAccess.WRITE)
+    @McpTool(path = "/disassemble_bytes", method = "POST", description = "Disassemble a range of bytes. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution. Returns the disassembled instruction text (mnemonic + operands + bytes) when `include_instructions` is true (default), so callers working on custom processor definitions (#205) can read back what Ghidra produced without a follow-up call. It lays down only the instructions asked for and does not start auto-analysis: no function is created, so follow with create_function where one is wanted.", category = "function", access = ToolAccess.WRITE)
     public Response disassembleBytes(
             @Param(value = "start_address", paramType = "address", source = ParamSource.BODY,
                    description = "Address in the program. Accepts 0x<hex> (default space) or <space>:<hex> "
@@ -3141,9 +3144,17 @@ Map<String, Object> out = new LinkedHashMap<>();
                     DisassembleCommand cmd =
                         new DisassembleCommand(addressSet, null, restrictToExecuteMemory);
 
-                    // Prevent auto-analysis cascade
                     cmd.setSeedContext(null);
                     cmd.setInitialContext(null);
+                    // No auto-analysis (#685). By default DisassembleCommand submits every new
+                    // instruction to the program's AutoAnalysisManager and, for a contiguous
+                    // range, can start that analysis on this request thread. Under dry_run the
+                    // rollback removed the code but the queued Function/Purge tasks still ran,
+                    // and their transactions made the next dry run refuse. This tool lays down
+                    // exactly the bytes asked for; creating functions is create_function's job.
+                    // Every DisassembleCommand site does the same; DisassemblyNeverQueuesAnalysisTest
+                    // holds them to it.
+                    cmd.enableCodeAnalysis(false);
 
                     if (cmd.applyTo(program, ghidra.util.task.TaskMonitor.DUMMY)) {
                         // Success - build result
