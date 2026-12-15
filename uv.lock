@@ -663,7 +663,7 @@ wheels = [
 
 [[package]]
 name = "ghidra-mcp-bridge"
-version = "7.1.0"
+version = "7.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },

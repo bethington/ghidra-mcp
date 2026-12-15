@@ -4,9 +4,61 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
-## v7.2.0 (unreleased)
+## v7.2.0 - 2026-12-14 — minor: localized decompiler overrides, atomic bulk editing, and the mcp 2.x SDK
 
-Changes on `dev` after 7.1.0.
+### Added — localized decompiler overrides (#712)
+
+- Added shared GUI/headless tools to read, set and remove explicit stack-depth
+  overrides, read/set per-call-site prototype overrides, and change only a
+  function's calling convention without rebuilding its prototype or discarding
+  custom storage.
+- `adjust_pointer_offset` applies Ghidra's relative-pointer typedef and component
+  offset to pointer locals or parameters, including implicit `this`, in GUI and
+  headless mode. Enables the decompiler's `ADJ()` form and preserves pointer width
+  and storage. Reports when an auto-parameter requires function-wide custom storage;
+  rejects conflicting typedefs rather than changing their other uses.
+
+### Added — atomic batches for editing tools, and `clear_data` (#713)
+
+- `rename_function` (`renames`) and `create_function` (`items`) gain batch modes;
+  a batch rolls back entirely when any item fails or is rejected by a naming gate.
+  Creating a function at an existing entry with a different name renames it
+  through `rename_function`'s naming-quality gate.
+- `rename_symbol` gains a `renames` batch mode and `kind=namespace|class`, which
+  renames the namespace symbol rather than a similarly named structure or function.
+  `create_label` gains `namespace` (created if missing) and `primary` (replaces
+  user-defined labels at the address) options, in single and bulk mode.
+- `apply_data_type` gains an `items` batch mode and an optional `label` created in
+  the same transaction; the existing type and eviction safeguards still apply.
+- Added `clear_data`, which undefines data without changing memory bytes and clears
+  the complete containing item when no size is given. `inspect_memory_content` now
+  reports the containing data item's type, size, label, value and offset.
+- `batch_set_comments` accepts generic `comments` of any of the five listing kinds
+  (`comment_type`), including null/empty clearing and the existing global
+  plate-comment checks.
+
+### Fixed — class and namespace rename resolution (#713)
+
+- `rename_symbol(kind=class|namespace)` resolves addressless namespaces through
+  direct global lookup and member/ancestor namespaces, restoring class renames that
+  previously reported “not found”. Ambiguous bare names still require qualification.
+
+### Fixed — `disassemble_bytes` no longer starts auto-analysis (#685)
+
+- It lays down only the instructions asked for. Before, every instruction went
+  to auto-analysis, and under `dry_run=true` the queued analysis outlived the
+  rollback and made the next dry run refuse with "another transaction is open".
+  A real call no longer lets analysis create a function there; use
+  `create_function`.
+
+### Tests and docs
+
+- The recorded `/mcp/schema` snapshot is compared whole against the scanner,
+  and nine stale tools were re-recorded (#716).
+- Every real-Ghidra test closes its program, so the Gradle suite runs in the
+  default test heap; a flaky decompilation-tree teardown is fixed (#717).
+- Install steps and stale version pins corrected (#690); the change-to-tests
+  table moved to `CODING_STANDARDS.md` (#708).
 
 ### Changed — type editing preserves layouts and references
 
@@ -413,18 +465,6 @@ Deploy now writes the plugin class and upgrades markers left by earlier deploys.
   Original contributions by @sagasm, credited as co-author on the squash commit;
   consolidation and regression fixes follow the maintainer review.
 
-### Added — localized decompiler overrides
-
-- Added shared GUI/headless tools to read, set and remove explicit stack-depth
-  overrides, read/set per-call-site prototype overrides, and change only a
-  function's calling convention without rebuilding its prototype or discarding
-  custom storage.
-- `adjust_pointer_offset` applies Ghidra's relative-pointer typedef and component
-  offset to pointer locals or parameters, including implicit `this`, in GUI and
-  headless mode. Enables the decompiler's `ADJ()` form and preserves pointer width
-  and storage. Reports when an auto-parameter requires function-wide custom storage;
-  rejects conflicting typedefs rather than changing their other uses.
-
 ### Fixed — integer and object-array parameters no longer bind lossily
 
 - `int` parameters reject fractional, out-of-range and missing required values
@@ -546,31 +586,6 @@ routed through the server's threading strategy, not filesystem-only.
   Read-only; it does not write Ghidra's Program Tree.
 - **`/find_type_users`** lists the functions whose decompilation references a data type,
   or one field of it.
-
-### Added — atomic batches for editing tools, and `clear_data`
-
-- `rename_function` (`renames`) and `create_function` (`items`) gain batch modes;
-  a batch rolls back entirely when any item fails or is rejected by a naming gate.
-  Creating a function at an existing entry with a different name renames it
-  through `rename_function`'s naming-quality gate.
-- `rename_symbol` gains a `renames` batch mode and `kind=namespace|class`, which
-  renames the namespace symbol rather than a similarly named structure or function.
-  `create_label` gains `namespace` (created if missing) and `primary` (replaces
-  user-defined labels at the address) options, in single and bulk mode.
-- `apply_data_type` gains an `items` batch mode and an optional `label` created in
-  the same transaction; the existing type and eviction safeguards still apply.
-- Added `clear_data`, which undefines data without changing memory bytes and clears
-  the complete containing item when no size is given. `inspect_memory_content` now
-  reports the containing data item's type, size, label, value and offset.
-- `batch_set_comments` accepts generic `comments` of any of the five listing kinds
-  (`comment_type`), including null/empty clearing and the existing global
-  plate-comment checks.
-
-### Fixed — class and namespace rename resolution
-
-- `rename_symbol(kind=class|namespace)` resolves addressless namespaces through
-  direct global lookup and member/ancestor namespaces, restoring class renames that
-  previously reported “not found”. Ambiguous bare names still require qualification.
 
 ### Performance — `get_functions` opens one decompiler per call (#575)
 

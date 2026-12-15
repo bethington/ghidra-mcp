@@ -46,13 +46,13 @@ bridge (`ghidra_mcp_bridge-<version>-py3-none-any.whl`).
 
    ```bash
    curl http://127.0.0.1:8089/check_connection
-   # {"status": "ok", "server_kind": "gui", "version": "7.1.0"}
+   # {"status": "ok", "server_kind": "gui", "version": "7.2.0"}
    ```
 
 4. **Install the bridge** (copy the wheel's link from the same release page):
 
    ```bash
-   uv tool install https://github.com/bethington/ghidra-mcp/releases/download/v7.1.0/ghidra_mcp_bridge-7.1.0-py3-none-any.whl
+   uv tool install https://github.com/bethington/ghidra-mcp/releases/download/v7.2.0/ghidra_mcp_bridge-7.2.0-py3-none-any.whl
    ```
 
 5. **Point your MCP client at it**, using the absolute path (`which
@@ -717,7 +717,7 @@ Screenshots of every step: [docs/INSTALL_GUI.md](docs/INSTALL_GUI.md).
 ```bash
 # Quick health check
 curl http://127.0.0.1:8089/check_connection
-# Expected: {"status": "ok", "server_kind": "gui", "version": "7.1.0", "program": "<name>"}
+# Expected: {"status": "ok", "server_kind": "gui", "version": "7.2.0", "program": "<name>"}
 # ("program" appears only while a program is current)
 
 # Fuller health: build details, uptime, open program count, HTTP pool, memory
@@ -1533,7 +1533,7 @@ docker compose up -d --build
 
 # Test connection (/check_connection and /mcp/health need no token)
 curl http://localhost:8089/check_connection
-# {"status": "ok", "server_kind": "headless", "version": "7.1.0"}
+# {"status": "ok", "server_kind": "headless", "version": "7.2.0"}
 ```
 
 This starts the headless server on `:8089` and the MCP bridge on `:8081`
@@ -1609,7 +1609,7 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 
 | Metric | Value |
 | -------- | ------- |
-| **Version** | 7.1.0 |
+| **Version** | 7.2.0 |
 | **MCP Tools** | 228 catalog entries (227 agent-visible tools) |
 | **GUI Endpoints** | 224 (GhidraMCPPlugin) |
 | **Headless Endpoints** | 209 (GhidraMCPHeadlessServer) |
