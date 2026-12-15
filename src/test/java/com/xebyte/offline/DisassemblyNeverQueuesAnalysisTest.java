@@ -30,8 +30,11 @@ import static org.junit.Assert.assertTrue;
  */
 public class DisassemblyNeverQueuesAnalysisTest {
 
-    private static final Pattern CONSTRUCTION =
-        Pattern.compile("(\\w+)\\s*=\\s*new\\s+DisassembleCommand\\s*\\(");
+    /** Short or fully qualified: create_function's site spelled out the package and slipped
+     *  past the first version of this pattern. */
+    private static final String NEW_COMMAND = "new\\s+(?:[\\w.]+\\.)?DisassembleCommand\\s*\\(";
+    private static final Pattern ANY_CONSTRUCTION = Pattern.compile(NEW_COMMAND);
+    private static final Pattern CONSTRUCTION = Pattern.compile("(\\w+)\\s*=\\s*" + NEW_COMMAND);
 
     @Test
     public void everyDisassembleCommandDisablesCodeAnalysis() throws IOException {
@@ -40,7 +43,8 @@ public class DisassemblyNeverQueuesAnalysisTest {
         try (Stream<Path> files = Files.walk(ProjectSource.mainSourceRoot())) {
             for (Path file : (Iterable<Path>) files.filter(p -> p.toString().endsWith(".java"))::iterator) {
                 String source = ProjectSource.read(file);
-                if (source.contains("new DisassembleCommand") && !CONSTRUCTION.matcher(source).find()) {
+                if (ANY_CONSTRUCTION.matcher(source).results().count()
+                        > CONSTRUCTION.matcher(source).results().count()) {
                     offenders.add(file.getFileName() + ": DisassembleCommand built without a variable, "
                         + "so enableCodeAnalysis(false) cannot have been called on it");
                 }
@@ -58,7 +62,10 @@ public class DisassemblyNeverQueuesAnalysisTest {
                 }
             }
         }
-        assertTrue("found no DisassembleCommand construction at all; the pattern is stale", sites > 0);
+        // Four sites today: create_function, disassemble_bytes, clear_flow_and_repair and the
+        // decompilation tree. Fewer found means the pattern stopped seeing one, not that it left.
+        assertTrue("found only " + sites + " DisassembleCommand constructions; the pattern is stale",
+            sites >= 4);
         assertTrue("DisassembleCommand without enableCodeAnalysis(false):\n  "
             + String.join("\n  ", offenders), offenders.isEmpty());
     }

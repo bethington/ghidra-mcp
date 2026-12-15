@@ -94,15 +94,35 @@ public class DisassembleBytesNoAnalysisGhidraTest {
             AutoAnalysisManager.hasAutoAnalysisManager(program));
     }
 
-    @Test
-    public void dryRunLeavesNoCodeNoAnalysisAndNoOpenTransaction() throws Exception {
+    private EndpointDef endpoint(String path) {
         ProgramProvider provider = mock(ProgramProvider.class);
         when(provider.getCurrentProgram()).thenReturn(program);
         when(provider.getProgram(program.getName())).thenReturn(program);
         AnnotationScanner scanner = new AnnotationScanner(provider, new DirectThreadingStrategy(),
             new Object[]{service});
-        EndpointDef endpoint = scanner.getEndpoints().stream()
-            .filter(ep -> ep.path().equals("/disassemble_bytes")).findFirst().orElseThrow();
+        return scanner.getEndpoints().stream()
+            .filter(ep -> ep.path().equals(path)).findFirst().orElseThrow();
+    }
+
+    @Test
+    public void createFunctionDisassemblesFirstWithoutSubmittingToAnalysis() throws Exception {
+        // create_function's disassemble_first built its DisassembleCommand under the fully
+        // qualified name, which the first source guard did not recognise, and left analysis on.
+        Map<String, Object> body = new HashMap<>();
+        body.put("address", "0x1000");
+        body.put("disassemble_first", true);
+        Response result = endpoint("/create_function").handler()
+            .handle(Map.of("program", program.getName()), body);
+
+        assertFalse(result.toJson(), result instanceof Response.Err);
+        assertNotNull("no function was created", program.getFunctionManager().getFunctionAt(addr("0x1000")));
+        assertFalse("create_function submitted its disassembly to auto-analysis",
+            AutoAnalysisManager.hasAutoAnalysisManager(program));
+    }
+
+    @Test
+    public void dryRunLeavesNoCodeNoAnalysisAndNoOpenTransaction() throws Exception {
+        EndpointDef endpoint = endpoint("/disassemble_bytes");
         Map<String, Object> body = new HashMap<>();
         body.put("start_address", "0x1000");
         body.put("length", 5);

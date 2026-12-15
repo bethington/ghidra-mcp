@@ -2966,6 +2966,9 @@ Map<String, Object> out = new LinkedHashMap<>();
                         AddressSet addrSet = new AddressSet(addr, addr);
                         ghidra.app.cmd.disassemble.DisassembleCommand disCmd =
                             new ghidra.app.cmd.disassemble.DisassembleCommand(addrSet, null, true);
+                        // No auto-analysis (#685): the function is created explicitly below, and
+                        // analysis queued here would outlive a dry run's rollback.
+                        disCmd.enableCodeAnalysis(false);
                         if (!disCmd.applyTo(program, ghidra.util.task.TaskMonitor.DUMMY)) {
                             throw new Refusal("Failed to disassemble at " + addr.toString() + ": " + disCmd.getStatusMsg());
                         }
@@ -3149,8 +3152,8 @@ Map<String, Object> out = new LinkedHashMap<>();
                     // rollback removed the code but the queued Function/Purge tasks still ran,
                     // and their transactions made the next dry run refuse. This tool lays down
                     // exactly the bytes asked for; creating functions is create_function's job.
-                    // The other two DisassembleCommand sites (clear_flow_and_repair, the
-                    // decompilation tree) already do this.
+                    // Every DisassembleCommand site does the same; DisassemblyNeverQueuesAnalysisTest
+                    // holds them to it.
                     cmd.enableCodeAnalysis(false);
 
                     if (cmd.applyTo(program, ghidra.util.task.TaskMonitor.DUMMY)) {
