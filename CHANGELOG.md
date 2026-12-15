@@ -4,9 +4,7 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
-## v7.2.0 (unreleased)
-
-Changes on `dev` after 7.1.0.
+## v7.2.0 - 2026-12-14 — minor: localized decompiler overrides, atomic bulk editing, and the mcp 2.x SDK
 
 ### Added — localized decompiler overrides (#712)
 
