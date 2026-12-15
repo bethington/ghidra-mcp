@@ -1,0 +1,19 @@
+[mcp_servers.ghidra-mcp]
+command = "c:/Users/benam/.local/bin/uv.exe"
+args = [
+    "run",
+    "--no-sync",
+    "--directory",
+    "c:/Users/benam/source/mcp/ghidra-mcp",
+    "bridge-mcp-ghidra",
+    "--transport",
+    "stdio",
+]
+
+[mcp_servers.ghidra-mcp.env]
+GHIDRA_MCP_URL = "http://127.0.0.1:8089"
+GHIDRA_DEBUGGER_URL = "http://127.0.0.1:8099"
+PYTHONIOENCODING = "utf-8"
+
+[mcp_servers.playwright]
+command = "C:/Users/benam/AppData/Roaming/npm/playwright-mcp.cmd"
