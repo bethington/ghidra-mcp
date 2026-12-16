@@ -4,6 +4,14 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- `get_struct_layout` now includes each struct field's `comment` when set, matching `get_type_size` (#724).
+
+---
+
 ## v7.2.0 - 2026-12-14 — minor: localized decompiler overrides, atomic bulk editing, and the mcp 2.x SDK
 
 ### Added — localized decompiler overrides (#712)

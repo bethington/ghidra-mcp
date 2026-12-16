@@ -281,6 +281,7 @@ public class DataTypeService {
             field.put("size", component.getLength());
             field.put("type", component.getDataType().getName());
             field.put("name", component.getFieldName());
+            field.put("comment", component.getComment());
             fields.add(field);
         }
 
