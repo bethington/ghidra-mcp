@@ -40,7 +40,7 @@ public class SplitVariableGhidraTest {
     }
 
     @Before public void setUp() throws Exception {
-        builder = new ProgramBuilder("split-variable", ProgramBuilder._X86, "windows", this);
+        builder = GhidraTestPrograms.builder("split-variable", ProgramBuilder._X86, "windows");
         program = builder.getProgram();
         builder.createMemory(".text", "0x1000", 0x200);
         builder.setBytes("0x1000", "e8 fb 00 00 00 89 c6 56 e8 03 01 00 00 83 c4 04 56 e8 fa 00 00 00 83 c4 04 "
