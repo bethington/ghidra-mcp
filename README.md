@@ -1146,13 +1146,13 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 - `find_data_types` - Find data types by name or path pattern, category and kind, one record per type (name, kind, category, size, path)
 - `find_type_users` - Functions whose decompilation references a data type (or one of its fields)
 - `get_enum_values` - Get enumeration values
-- `get_struct_layout` - Get structure layout
+- `get_struct_layout` - Get a structure's path, size, description and fields (offset, size, type, name, and comment when the field has one)
 - `get_type_size` - Get data type size and info
 - `get_valid_data_types` - Get valid data type names
 - `import_data_types` - Import data types from GDT
 - `modify_struct_field` - Modify a field in a structure: retype it (new_type, which also embeds a struct by value, e.g
 - `move_data_type_to_category` - Move data type to category
-- `recreate_struct` - Replace a structure in one step: optionally remove an existing same-named type, then create with fields JSON (same shape as create_struct)
+- `recreate_struct` - Replace a structure's fields in one step (fields shape as create_struct)
 - `remove_struct_field` - Remove struct field
 - `rename_data_type` - Rename a data type (struct, union, enum, typedef) in place, preserving existing applications of it
 - `resize_struct` - Grow or shrink an existing structure by total byte size

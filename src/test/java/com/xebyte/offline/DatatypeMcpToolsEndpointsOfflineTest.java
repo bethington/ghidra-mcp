@@ -31,7 +31,8 @@ public class DatatypeMcpToolsEndpointsOfflineTest extends TestCase {
         EXPECTED.put("/resolve_duplicate_type",
             new Expected("POST", "datatype", "delete_demangler_stub", "program", "type_name"));
         EXPECTED.put("/create_struct",
-            new Expected("POST", "datatype", "category_path", "fields", "name", "program", "replace_placeholder"));
+            new Expected("POST", "datatype", "category_path", "description", "fields", "name", "program",
+                "replace_placeholder"));
         EXPECTED.put("/set_comment",
             new Expected("POST", "comment", "address", "comment", "type", "program", "struct_name"));
         EXPECTED.put("/delete_data_type",
@@ -39,7 +40,8 @@ public class DatatypeMcpToolsEndpointsOfflineTest extends TestCase {
         EXPECTED.put("/resize_struct",
             new Expected("POST", "datatype", "force", "name", "new_size", "preserve_fields", "program"));
         EXPECTED.put("/recreate_struct",
-            new Expected("POST", "datatype", "fields", "force", "name", "program", "replace_placeholder", "size"));
+            new Expected("POST", "datatype", "category_path", "description", "fields", "force", "name",
+                "program", "replace_placeholder", "size"));
     }
 
     private AnnotationScanner scanner;
