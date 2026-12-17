@@ -261,7 +261,7 @@ public class DataTypeService {
     /**
      * Get the layout of a structure
      */
-    @McpTool(path = "/get_struct_layout", description = "Get structure field layout", category = "datatype", access = ToolAccess.READ_ONLY)
+    @McpTool(path = "/get_struct_layout", description = "Get a structure's path, size, description and fields (offset, size, type, name, and comment when the field has one)", category = "datatype", access = ToolAccess.READ_ONLY)
     public Response getStructLayout(
             @Param(value = "struct_name", description = "Structure name") String structName,
             @Param(value = "program", defaultValue = "") Program program) {
@@ -281,11 +281,17 @@ public class DataTypeService {
             field.put("size", component.getLength());
             field.put("type", component.getDataType().getName());
             field.put("name", component.getFieldName());
+            // Absent when the field has none. This is also where Ghidra explains a
+            // -BAD- field ("Type 'X' was deleted").
+            String comment = component.getComment();
+            if (comment != null && !comment.isEmpty()) field.put("comment", comment);
             fields.add(field);
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("name", struct.getName());
+        out.put("path", struct.getPathName());
+        out.put("category", struct.getCategoryPath().getPath());
         out.put("size", struct.getLength());
         out.put("alignment", struct.getAlignment());
         out.put("description", struct.getDescription());
@@ -399,39 +405,17 @@ public class DataTypeService {
             @Param(value = "replace_placeholder", source = ParamSource.BODY, defaultValue = "false",
                    description = "If true and a same-named type exists with size <= 1 byte (typical /Demangler stub), delete it first then create the struct.") boolean replacePlaceholder,
             @Param(value = "program", defaultValue = "") Program program,
-            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", description = "Category for the new structure, e.g. /VTables") String categoryPath) {
+            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", aliases = {"category"},
+                   description = "Category for the new structure, e.g. /VTables. Empty means the root category.") String categoryPath,
+            @Param(value = "description", source = ParamSource.BODY, defaultValue = "",
+                   description = "Optional structure description, returned by get_struct_layout.") String description) {
         if (name == null || name.isEmpty()) {
             return Response.err("Structure name is required");
         }
 
-        if (fieldsJson == null || fieldsJson.isEmpty()) {
-            return Response.err(badFieldsFormatHint("Fields JSON is required"));
-        }
-
-        // Cheap up-front shape check (issue #167): give the model a clear
-        // "what was expected vs what you sent" message before we even try
-        // to parse, so a C-struct or CSV attempt fails loudly with a
-        // concrete fix instead of a generic "No valid fields provided".
-        String fieldsTrimmed = fieldsJson.trim();
-        if (!fieldsTrimmed.startsWith("[") || !fieldsTrimmed.endsWith("]")) {
-            return Response.err(badFieldsFormatHint(
-                    "fields parameter must be a JSON array (got: "
-                            + fieldsTrimmed.substring(0, Math.min(60, fieldsTrimmed.length()))
-                            + "...)"));
-        }
-
         try {
-            // Parse the fields JSON (simplified parsing for basic structure)
-            // Expected format: [{"name":"field1","type":"int"},{"name":"field2","type":"char"}]
-            List<FieldDefinition> fields = parseFieldsJson(fieldsJson);
-
-            if (fields.isEmpty()) {
-                return Response.err(badFieldsFormatHint(
-                        "No valid fields parsed — every field must have name and type"));
-            }
-            final int fieldCount = fields.size();
-
             DataTypeManager dtm = program.getDataTypeManager();
+            final PreparedFields prepared = prepareStructFields(dtm, fieldsJson);
 
             // Check if struct already exists
             DataType existingType = categoryPath == null || categoryPath.isBlank()
@@ -445,32 +429,6 @@ public class DataTypeService {
                 }
             }
 
-            // Pre-resolve all field types before entering the transaction
-            Map<FieldDefinition, DataType> resolvedTypes = new java.util.LinkedHashMap<>();
-            for (FieldDefinition field : fields) {
-                DataType fieldType = ServiceUtils.resolveDataType(dtm, field.type);
-                if (fieldType == null) {
-                    return Response.err("Unknown field type: " + field.type);
-                }
-                resolvedTypes.put(field, fieldType);
-                componentLength(fieldType, field.size);
-            }
-
-            // Determine if any fields have explicit offsets
-            boolean hasOffsets = fields.stream().anyMatch(f -> f.offset >= 0);
-
-            // Calculate required struct size from field offsets
-            int requiredSize = 0;
-            if (hasOffsets) {
-                for (Map.Entry<FieldDefinition, DataType> entry : resolvedTypes.entrySet()) {
-                    int off = entry.getKey().offset;
-                    int len = componentLength(entry.getValue(), entry.getKey().size);
-                    if (off >= 0) requiredSize = Math.max(requiredSize, Math.addExact(off, len));
-                }
-            }
-            final int structInitSize = requiredSize;
-            final boolean hasOffsetsFinal = hasOffsets;
-
             // Create the structure through executeWrite: the server's write lock, with
             // transaction commit/rollback handled centrally.
             final Response created;
@@ -478,34 +436,19 @@ public class DataTypeService {
                 created = threadingStrategy.executeWrite(program, "Create Structure: " + name, () -> {
                     if (existingType != null && !dtm.remove(existingType))
                         throw new IllegalArgumentException("Failed to remove placeholder '" + existingType.getPathName() + "'");
-                    ghidra.program.model.data.StructureDataType struct =
-                        new ghidra.program.model.data.StructureDataType(category(categoryPath), name, structInitSize, dtm);
-
-                    for (Map.Entry<FieldDefinition, DataType> entry : resolvedTypes.entrySet()) {
-                        FieldDefinition field = entry.getKey();
-                        DataType fieldType = entry.getValue();
-
-                        if (field.offset >= 0 && hasOffsetsFinal) {
-                            // Place field at explicit offset
-                            checkFieldRange(struct, field.offset, componentLength(fieldType, field.size), false);
-                            struct.replaceAtOffset(field.offset, fieldType,
-                                componentLength(fieldType, field.size), field.name, field.comment);
-                        } else {
-                            // Append to end
-                            struct.add(fieldType, componentLength(fieldType, field.size), field.name, field.comment);
-                        }
-                    }
-
-                    // Add the structure to the data type manager
+                    StructureDataType struct = buildStructure(dtm, category(categoryPath), name, prepared);
+                    if (description != null && !description.isEmpty()) struct.setDescription(description);
                     DataType createdStruct = dtm.addDataType(struct, null);
 
                     Map<String, Object> extras = new LinkedHashMap<>();
                     extras.put("name", name);
-                    extras.put("field_count", fieldCount);
+                    extras.put("path", createdStruct.getPathName());
+                    extras.put("category", createdStruct.getCategoryPath().getPath());
+                    extras.put("field_count", prepared.fields().size());
                     extras.put("size", createdStruct.getLength());
-                    return Response.success("Successfully created structure '" + name + "' with "
-                            + fieldCount + " fields, total size: " + createdStruct.getLength() + " bytes",
-                            extras);
+                    return Response.success("Successfully created structure '" + createdStruct.getPathName()
+                            + "' with " + prepared.fields().size() + " fields, total size: "
+                            + createdStruct.getLength() + " bytes", extras);
                 });
             } catch (Exception e) {
                 String msg = e.getMessage() != null ? e.getMessage() : e.toString();
@@ -527,6 +470,82 @@ public class DataTypeService {
         }
     }
 
+    /** {@link #createStruct} without a description. */
+    public Response createStruct(String name, String fieldsJson, boolean replacePlaceholder,
+            Program program, String categoryPath) {
+        return createStruct(name, fieldsJson, replacePlaceholder, program, categoryPath, "");
+    }
+
+    /** Parsed and resolved struct fields, ready to lay out inside a transaction. */
+    private record PreparedFields(List<FieldDefinition> fields, Map<FieldDefinition, DataType> types,
+            int initialSize, boolean hasOffsets) {}
+
+    /**
+     * Parse {@code fieldsJson} and resolve every field type, outside any transaction.
+     * Throws {@link Refusal} with the message the caller sees for a malformed or
+     * unresolvable field list.
+     */
+    private PreparedFields prepareStructFields(DataTypeManager dtm, String fieldsJson) {
+        if (fieldsJson == null || fieldsJson.isEmpty()) {
+            throw new Refusal(badFieldsFormatHint("Fields JSON is required"));
+        }
+        // Cheap up-front shape check (issue #167): give the model a clear
+        // "what was expected vs what you sent" message before we even try
+        // to parse, so a C-struct or CSV attempt fails loudly with a
+        // concrete fix instead of a generic "No valid fields provided".
+        String fieldsTrimmed = fieldsJson.trim();
+        if (!fieldsTrimmed.startsWith("[") || !fieldsTrimmed.endsWith("]")) {
+            throw new Refusal(badFieldsFormatHint(
+                    "fields parameter must be a JSON array (got: "
+                            + fieldsTrimmed.substring(0, Math.min(60, fieldsTrimmed.length()))
+                            + "...)"));
+        }
+        List<FieldDefinition> fields = parseFieldsJson(fieldsJson);
+        if (fields.isEmpty()) {
+            throw new Refusal(badFieldsFormatHint(
+                    "No valid fields parsed — every field must have name and type"));
+        }
+
+        Map<FieldDefinition, DataType> resolvedTypes = new LinkedHashMap<>();
+        for (FieldDefinition field : fields) {
+            DataType fieldType = ServiceUtils.resolveDataType(dtm, field.type);
+            if (fieldType == null) {
+                throw new Refusal("Unknown field type: " + field.type);
+            }
+            resolvedTypes.put(field, fieldType);
+            componentLength(fieldType, field.size);
+        }
+
+        boolean hasOffsets = fields.stream().anyMatch(f -> f.offset >= 0);
+        int requiredSize = 0;
+        if (hasOffsets) {
+            for (Map.Entry<FieldDefinition, DataType> entry : resolvedTypes.entrySet()) {
+                int off = entry.getKey().offset;
+                int len = componentLength(entry.getValue(), entry.getKey().size);
+                if (off >= 0) requiredSize = Math.max(requiredSize, Math.addExact(off, len));
+            }
+        }
+        return new PreparedFields(fields, resolvedTypes, requiredSize, hasOffsets);
+    }
+
+    /** Lay prepared fields out in a new, not-yet-stored structure. */
+    private static StructureDataType buildStructure(DataTypeManager dtm, CategoryPath categoryPath,
+            String name, PreparedFields prepared) {
+        StructureDataType struct = new StructureDataType(categoryPath, name, prepared.initialSize(), dtm);
+        for (Map.Entry<FieldDefinition, DataType> entry : prepared.types().entrySet()) {
+            FieldDefinition field = entry.getKey();
+            DataType fieldType = entry.getValue();
+            int length = componentLength(fieldType, field.size);
+            if (field.offset >= 0 && prepared.hasOffsets()) {
+                checkFieldRange(struct, field.offset, length, false);
+                struct.replaceAtOffset(field.offset, fieldType, length, field.name, field.comment);
+            } else {
+                struct.add(fieldType, length, field.name, field.comment);
+            }
+        }
+        return struct;
+    }
+
     /**
      * Create a new enumeration data type with name-value pairs
      */
@@ -545,7 +564,7 @@ public class DataTypeService {
                    description = "Storage width of the enum in BYTES — 1, 2, 4 or 8 only (default 4). "
                                + "Anything else is rejected.") int size,
             @Param(value = "program", defaultValue = "") Program program,
-            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", description = "Category for the new enumeration") String categoryPath) {
+            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", aliases = {"category"}, description = "Category for the new enumeration") String categoryPath) {
         if (name == null || name.isEmpty()) {
             return Response.err("Enumeration name is required");
         }
@@ -639,7 +658,7 @@ public class DataTypeService {
                                 + "comment is preserved. Names get the project's Hungarian prefix applied "
                                + "automatically.") String fieldsJson,
             @Param(value = "program", defaultValue = "") Program program,
-            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", description = "Category for the new union") String categoryPath) {
+            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", aliases = {"category"}, description = "Category for the new union") String categoryPath) {
         if (name == null || name.isEmpty()) return Response.err("Union name is required");
         if (fieldsJson == null || fieldsJson.isEmpty()) return Response.err("Fields JSON is required");
 
@@ -816,7 +835,7 @@ public class DataTypeService {
                                 + "update. Empty array clears arguments on an existing definition.") String parametersJson,
             @Param(value = "program", defaultValue = "") Program program,
             @Param(value = "calling_convention", source = ParamSource.BODY, defaultValue = "", description = "Optional convention for the reusable signature") String convention,
-            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", description = "Category for the reusable function definition") String categoryPath) {
+            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", aliases = {"category"}, description = "Category for the reusable function definition") String categoryPath) {
         if (name == null || name.isEmpty()) return Response.err("Function name is required");
         if (returnType == null || returnType.isEmpty()) return Response.err("Return type is required");
 
@@ -1299,8 +1318,11 @@ public class DataTypeService {
                             if (required > struct.getLength()) struct.growStructure(required - struct.getLength());
                         }
                     }
+                    // A field Ghidra set to -BAD- when its type was deleted carries the
+                    // comment "Type 'X' was deleted". Giving it a type again makes that
+                    // stale, so it goes; whatever the caller wrote after it stays.
                     struct.replace(targetComponent.getOrdinal(), newDataType, length,
-                        targetComponent.getFieldName(), targetComponent.getComment());
+                        targetComponent.getFieldName(), stripDeletedTypeMarkers(targetComponent.getComment()));
                 }
 
                 // If new name is specified, apply the configured field naming policy.
@@ -1391,29 +1413,43 @@ public class DataTypeService {
     }
 
     /**
-     * Replace a structure: remove placeholder or existing type (when allowed), then create with fields.
-     * Not a single transaction; the delete and create are committed separately.
+     * Replace a structure's layout.
+     *
+     * <p>An existing {@link Structure} is rewritten in place with
+     * {@link Structure#replaceWith}, inside one transaction, so every type that
+     * embeds it or points at it keeps referring to the same type. Before #722 this
+     * deleted the type and added a new one, and Ghidra answers a delete by turning
+     * every dependent field into {@code -BAD-} with a "was deleted" comment: the new
+     * type had the same name but none of the old one's users.
+     *
+     * <p>Only an existing type of another kind (union, typedef, enum) is still
+     * deleted and replaced, with force, since a structure cannot take its place.
      */
     @McpTool(path = "/recreate_struct", method = "POST",
-            description = "Replace a structure in one step: optionally remove an existing same-named type, then create with fields JSON (same shape as create_struct). Use when resize_struct cannot apply or you are rebuilding layout from get_struct_layout export. Set force=true to delete a non-stub type that is not referenced.",
+            description = "Replace a structure's fields in one step (fields shape as create_struct). An existing structure is rewritten IN PLACE, so fields and pointers in other types that use it stay valid; an embedded copy with no room to grow is reported in warnings. A 1-byte placeholder/Demangler stub is replaced without force (replace_placeholder, default true); a full-sized structure needs force=true. An existing type of another kind (union, typedef, enum) is deleted and replaced only with force=true, which breaks what used it. With no existing type it creates one. Use resize_struct to change only the size.",
             category = "datatype", access = ToolAccess.WRITE)
     public Response recreateStruct(
             @Param(value = "name", source = ParamSource.BODY,
-                   description = "Name of the structure to (re)create. An existing same-named type is "
-                               + "deleted first, but only when replace_placeholder or force allows it.") String name,
+                   description = "Name of the structure to (re)create. Without category_path it is matched "
+                               + "across every category; with one, only in that category.") String name,
             @Param(value = "fields", source = ParamSource.BODY, fieldsJson = true,
                    description = "JSON array of field objects, exactly the shape create_struct takes: "
                                + "required keys name and type, optional offset as a decimal BYTE offset. "
                                + "field_name/fieldName, field_type/fieldType/data_type/dataType and "
-                               + "field_offset/fieldOffset/off are accepted as alternates. Field names get "
-                               + "the project's Hungarian prefix applied automatically.") String fieldsJson,
+                               + "field_offset/fieldOffset/off are accepted as alternates.") String fieldsJson,
             @Param(value = "size", source = ParamSource.BODY, defaultValue = "0",
-                   description = "Optional minimum total size in bytes after create; grows with undefined padding when larger than implied field layout.") int size,
+                   description = "Optional total size in bytes, applied after the fields are laid out (as resize_struct with force).") int size,
             @Param(value = "replace_placeholder", source = ParamSource.BODY, defaultValue = "true",
-                   description = "Delete a 1-byte placeholder/Demangler stub before recreate (default true).") boolean replacePlaceholder,
+                   description = "Replace a 1-byte placeholder/Demangler stub without force (default true).") boolean replacePlaceholder,
             @Param(value = "force", source = ParamSource.BODY, defaultValue = "false",
-                   description = "Delete an existing full-sized struct before recreate (fails if referenced).") boolean force,
-            @Param(value = "program", defaultValue = "") Program program) {
+                   description = "Replace an existing full-sized structure's fields (in place), or delete and replace a same-named type of another kind.") boolean force,
+            @Param(value = "program", defaultValue = "") Program program,
+            @Param(value = "category_path", source = ParamSource.BODY, defaultValue = "", aliases = {"category"},
+                   description = "Category of the structure, e.g. /VTables. An existing structure is looked up "
+                               + "there; a new one is created there. Empty means: match the name in any "
+                               + "category, and create in the root.") String categoryPath,
+            @Param(value = "description", source = ParamSource.BODY, defaultValue = "",
+                   description = "Optional structure description. Empty keeps an existing structure's description.") String description) {
 
         if (name == null || name.isEmpty()) {
             return Response.err("name is required");
@@ -1423,88 +1459,175 @@ public class DataTypeService {
         }
 
         DataTypeManager dtm = program.getDataTypeManager();
-        DataType existing = ServiceUtils.findDataTypeByNameInAllCategories(dtm, name);
-
-        // recreate_struct is inherently multi-step (delete -> create -> resize across
-        // separate transactions). To avoid permanently destroying the original type when
-        // a later step fails, capture a restorable deep copy BEFORE any destructive delete
-        // and re-add it if the create does not succeed.
-        DataType originalBackup = null;
-        boolean deletedOriginal = false;
+        boolean inCategory = categoryPath != null && !categoryPath.isBlank();
+        DataType existing = inCategory
+                ? dtm.getDataType(category(categoryPath), name)
+                : ServiceUtils.findDataTypeByNameInAllCategories(dtm, name);
 
         if (existing != null) {
             boolean stub = existing.getLength() <= 1;
-            boolean demangler = isDemanglerPlaceholder(existing);
-            if (stub && (replacePlaceholder || demangler)) {
-                originalBackup = existing.copy(dtm);
-                StringBuilder stubMsg = new StringBuilder();
-                if (!deletePlaceholderType(program, existing, name, stubMsg)) {
-                    return Response.err("Could not remove placeholder before recreate: " + stubMsg);
-                }
-                deletedOriginal = true;
-            } else if (force) {
-                originalBackup = existing.copy(dtm);
-                try {
-                    threadingStrategy.executeWrite(program, "Recreate struct delete", () -> {
-                        if (dtm.remove(existing)) {
-                            return null;
-                        }
-                        throw new Refusal("Could not delete '" + name + "' (may be in use)");
-                    });
-                } catch (Refusal r) {
-                    return Response.err(r.getMessage());
-                } catch (Exception e) {
-                    return ServiceUtils.fail("Delete before recreate", e);
-                }
-                deletedOriginal = true;
-            } else {
+            boolean placeholder = stub && (replacePlaceholder || isDemanglerPlaceholder(existing));
+            if (!placeholder && !force) {
                 return Response.err("Structure '" + name + "' already exists ("
                         + existing.getLength() + " bytes at " + existing.getPathName()
                         + "). Use resize_struct, replace_placeholder for 1-byte stubs, or force=true.");
             }
+            if (!(existing instanceof Structure)) {
+                return recreateByDeleting(existing, name, fieldsJson, size, program, categoryPath, description);
+            }
         }
 
-        Response created = createStruct(name, fieldsJson, false, program, "");
+        final PreparedFields prepared;
+        try {
+            prepared = prepareStructFields(dtm, fieldsJson);
+        } catch (Refusal r) {
+            return Response.err(r.getMessage());
+        } catch (Throwable e) {
+            return Response.err(e.getMessage() != null ? e.getMessage() : e.toString());
+        }
 
-        // Verify the create actually landed; if not, restore the original we deleted so the
-        // operation is net-zero rather than destructive.
-        boolean structPresent =
-                ServiceUtils.findDataTypeByNameInAllCategories(dtm, name) instanceof Structure;
-        if (!structPresent) {
-            String createErr = (created instanceof Response.Err)
-                    ? ((Response.Err) created).message()
-                    : "create_struct did not produce a structure";
-            if (deletedOriginal && originalBackup != null) {
-                final DataType restore = originalBackup;
-                try {
-                    threadingStrategy.executeWrite(program,
-                            "Restore struct after failed recreate", () -> {
-                        dtm.addDataType(restore, null);
-                        return null;
-                    });
-                    return Response.err("recreate_struct failed to create '" + name
-                            + "'; the original type was restored unchanged. Cause: " + createErr);
-                } catch (Exception e) {
-                    return Response.err("recreate_struct failed to create '" + name
-                            + "' AND could not restore the original ("
-                            + restore.getPathName() + "): " + e.getMessage()
-                            + ". Original create error: " + createErr);
+        final Structure target = (Structure) existing;
+        try {
+            return threadingStrategy.executeWrite(program, "Recreate structure: " + name, () -> {
+                Structure struct;
+                String mode;
+                if (target != null) {
+                    struct = target;
+                    StructureDataType replacement = buildStructure(dtm, target.getCategoryPath(), name, prepared);
+                    // replaceWith copies the description too; an empty one would erase it.
+                    replacement.setDescription(target.getDescription());
+                    struct.replaceWith(replacement);
+                    mode = "replaced_in_place";
+                } else {
+                    struct = (Structure) dtm.addDataType(
+                        buildStructure(dtm, category(categoryPath), name, prepared), null);
+                    mode = "created";
+                }
+                if (description != null && !description.isEmpty()) struct.setDescription(description);
+                if (size > 0 && size != struct.getLength()) {
+                    String clipError = validateStructResize(struct, size, true);
+                    if (clipError != null) throw new Refusal(clipError);
+                    struct.setLength(size);
+                }
+
+                Map<String, Object> extras = new LinkedHashMap<>();
+                extras.put("name", name);
+                extras.put("path", struct.getPathName());
+                extras.put("category", struct.getCategoryPath().getPath());
+                extras.put("field_count", prepared.fields().size());
+                extras.put("size", struct.getLength());
+                extras.put("mode", mode);
+                List<String> warnings = truncatedEmbeddings(struct);
+                if (!warnings.isEmpty()) extras.put("warnings", warnings);
+                return Response.success((target != null ? "Replaced the fields of '" : "Created structure '")
+                        + struct.getPathName() + "' (" + prepared.fields().size() + " fields, "
+                        + struct.getLength() + " bytes)", extras);
+            });
+        } catch (Refusal r) {
+            return Response.err(r.getMessage());
+        } catch (Exception e) {
+            return Response.err("recreate_struct failed; '" + name + "' is unchanged: "
+                    + ServiceUtils.failureMessage(e));
+        }
+    }
+
+    /** {@link #recreateStruct} with no category and no description. */
+    public Response recreateStruct(String name, String fieldsJson, int size, boolean replacePlaceholder,
+            boolean force, Program program) {
+        return recreateStruct(name, fieldsJson, size, replacePlaceholder, force, program, "", "");
+    }
+
+    /**
+     * Fields, in any composite, that hold {@code struct} by value (directly or as an
+     * array element) and could not be resized to its new length. Ghidra keeps such a
+     * component at its old length rather than overwrite the field after it, so the
+     * embedded copy is silently truncated unless someone says so.
+     */
+    private static List<String> truncatedEmbeddings(Structure struct) {
+        List<String> warnings = new ArrayList<>();
+        Set<DataType> carriers = new HashSet<>();
+        Deque<DataType> pending = new ArrayDeque<>();
+        carriers.add(struct);
+        pending.add(struct);
+        Set<Composite> users = new LinkedHashSet<>();
+        while (!pending.isEmpty()) {
+            for (DataType parent : pending.remove().getParents()) {
+                if (parent instanceof Array || parent instanceof TypeDef) {
+                    if (carriers.add(parent)) pending.add(parent);
+                } else if (parent instanceof Composite composite) {
+                    users.add(composite);
                 }
             }
-            return created;
+        }
+        for (Composite user : users) {
+            for (DataTypeComponent component : user.getDefinedComponents()) {
+                DataType held = component.getDataType();
+                if (carriers.contains(held) && component.getLength() != held.getLength()) {
+                    warnings.add(user.getPathName() + " field '" + component.getFieldName() + "' at offset "
+                            + component.getOffset() + " holds " + component.getLength() + " of the "
+                            + held.getLength() + " bytes of " + held.getName()
+                            + ": there was no room to grow it. Make room in " + user.getName()
+                            + " and set the field's type again.");
+                }
+            }
+        }
+        return warnings;
+    }
+
+    /**
+     * The delete-then-create path, kept for an existing type that is not a structure
+     * and so cannot be rewritten in place. The two steps are separate transactions, so
+     * a failed create restores the deleted original.
+     */
+    private Response recreateByDeleting(DataType existing, String name, String fieldsJson, int size,
+            Program program, String categoryPath, String description) {
+        DataTypeManager dtm = program.getDataTypeManager();
+        DataType originalBackup = existing.copy(dtm);
+        if (existing.getLength() <= 1) {
+            StringBuilder stubMsg = new StringBuilder();
+            if (!deletePlaceholderType(program, existing, name, stubMsg)) {
+                return Response.err("Could not remove placeholder before recreate: " + stubMsg);
+            }
+        } else {
+            try {
+                threadingStrategy.executeWrite(program, "Recreate struct delete", () -> {
+                    if (dtm.remove(existing)) {
+                        return null;
+                    }
+                    throw new Refusal("Could not delete '" + name + "' (may be in use)");
+                });
+            } catch (Refusal r) {
+                return Response.err(r.getMessage());
+            } catch (Exception e) {
+                return ServiceUtils.fail("Delete before recreate", e);
+            }
         }
 
-        if (size <= 0) {
-            return created;
+        Response created = createStruct(name, fieldsJson, false, program, categoryPath, description);
+        if (!(created instanceof Response.Err)) {
+            if (size <= 0) return created;
+            Response resized = resizeStruct(categoryPath == null || categoryPath.isBlank()
+                    ? name : category(categoryPath).getPath() + "/" + name, size, true, true, program);
+            return resized instanceof Response.Err err
+                    ? Response.err("Created struct but post-create resize failed: " + err.message())
+                    : resized;
         }
 
-        Response resized = resizeStruct(name, size, true, true, program);
-
-        if (resized instanceof Response.Err) {
-            return Response.err("Created struct but post-create resize failed: "
-                    + ((Response.Err) resized).message());
+        // Restore the original we deleted so the operation is net-zero rather than destructive.
+        String createErr = ((Response.Err) created).message();
+        try {
+            threadingStrategy.executeWrite(program, "Restore struct after failed recreate", () -> {
+                dtm.addDataType(originalBackup, null);
+                return null;
+            });
+            return Response.err("recreate_struct failed to create '" + name
+                    + "'; the original type was restored unchanged. Cause: " + createErr);
+        } catch (Exception e) {
+            return Response.err("recreate_struct failed to create '" + name
+                    + "' AND could not restore the original ("
+                    + originalBackup.getPathName() + "): " + e.getMessage()
+                    + ". Original create error: " + createErr);
         }
-        return resized;
     }
 
     /**
@@ -1870,7 +1993,7 @@ public class DataTypeService {
             @Param(value = "type_name", source = ParamSource.BODY,
                    description = "Simple name of the type to move, matched across every category (no "
                                + "/path prefix needed).") String typeName,
-            @Param(value = "category_path", source = ParamSource.BODY,
+            @Param(value = "category_path", source = ParamSource.BODY, aliases = {"category"},
                    description = "Destination category as a /-separated path, e.g. /MyTypes/Network. It "
                                + "is created, with any missing parents, if it does not exist.") String categoryPath,
             @Param(value = "program", defaultValue = "") Program program) {
@@ -2206,7 +2329,7 @@ public class DataTypeService {
      */
     @McpTool(path = "/create_data_type_category", method = "POST", description = "Create a new data type category", category = "datatype", access = ToolAccess.WRITE)
     public Response createDataTypeCategory(
-            @Param(value = "category_path", source = ParamSource.BODY,
+            @Param(value = "category_path", source = ParamSource.BODY, aliases = {"category"},
                    description = "New category as a /-separated path, e.g. /MyTypes/Network. Missing "
                                + "parent categories are created too.") String categoryPath,
             @Param(value = "program", defaultValue = "") Program program) {
@@ -2935,6 +3058,27 @@ public class DataTypeService {
         int length = size == -1 ? natural : size;
         if (length <= 0) throw new IllegalArgumentException("Type requires a positive explicit size");
         return length;
+    }
+
+    /**
+     * The comment Ghidra prepends to a component whose type was deleted
+     * ({@code StructureDB/UnionDB.dataTypeDeleted}, joined to any earlier comment
+     * with "; " by {@code DataTypeDB.prependComment}). Non-greedy, so a type name
+     * containing a quote still matches up to the first "' was deleted".
+     */
+    private static final Pattern DELETED_TYPE_MARKER = Pattern.compile("^Type '.*?' was deleted(?:; |$)");
+
+    /**
+     * Remove every leading deleted-type marker from a component comment. Text
+     * after the markers is the user's own comment and is kept; a comment that
+     * was only markers becomes null.
+     */
+    static String stripDeletedTypeMarkers(String comment) {
+        if (comment == null) return null;
+        String rest = comment;
+        java.util.regex.Matcher m;
+        while ((m = DELETED_TYPE_MARKER.matcher(rest)).find()) rest = rest.substring(m.end());
+        return rest.isEmpty() ? null : rest;
     }
 
     private static CategoryPath category(String path) {

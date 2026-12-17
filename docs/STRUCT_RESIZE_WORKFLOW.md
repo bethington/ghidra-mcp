@@ -39,14 +39,26 @@ Shrinking from `0x40` (64) to `0x30` (48) without `force` fails if a field exten
 
 ## `recreate_struct`
 
-Atomic delete (when allowed) + create from a `fields` JSON array (same shape as `create_struct`):
+Replaces a structure's fields from a `fields` JSON array (same shape as `create_struct`) in one transaction:
 
 ```http
 POST /recreate_struct
-{"name":"MyStruct","replace_placeholder":true,"force":false,"fields":[{"name":"magic","type":"uint","offset":0},{"name":"length","type":"uint","offset":4}]}
+{"name":"MyStruct","category_path":"/MyTypes","force":true,"fields":[{"name":"magic","type":"uint","offset":0},{"name":"length","type":"uint","offset":4}]}
 ```
 
+- **An existing structure is rewritten in place**, so every type that embeds it or points at it keeps using it. Before #722 it was deleted and re-added, and Ghidra answers a delete by turning every dependent field into `-BAD-` with a `Type '…' was deleted` comment.
+- A 1-byte placeholder (typically `/Demangler`) is replaced without `force` while `replace_placeholder` is true (the default). A full-sized structure needs `force=true`.
+- An embedded copy that has no room to grow (the field after it is in the way) keeps its old length; the response lists each one under `warnings`. Make room in the parent, then set the field's type again with `modify_struct_field`.
+- `category_path` (or `category`) limits the lookup to that category, and is where a new structure is created. Without it the name is matched in any category and a new structure goes in the root.
+- `description` replaces the description; leave it out to keep the existing one.
+- An existing type of another kind (union, typedef, enum) cannot be rewritten as a structure: with `force=true` it is deleted and replaced, which breaks what used it.
+- If any field fails to resolve, nothing changes.
+
 Use when `resize_struct` cannot apply or you are rebuilding from `get_struct_layout` output.
+
+### Repairing `-BAD-` fields
+
+When a type is deleted, Ghidra sets each field that used it to `-BAD-` and prepends `Type 'X' was deleted` to the field comment. `get_struct_layout` returns field comments, so the marker shows which type each `-BAD-` field had. Recreate that type, then retype the field with `modify_struct_field` (`new_type`); retyping removes the marker and keeps any comment text after it.
 
 ## `create_struct` vs duplicates
 
