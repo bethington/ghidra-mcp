@@ -92,9 +92,13 @@ public class DecompiledOutputIsStampedTest extends TestCase {
     private static final Pattern PRODUCES_C = Pattern.compile(
         "getDecompiledFunction\\(\\)\\s*\\.getC\\(\\)|getCCodeMarkup\\(\\)");
 
-    /** The response keys that carry pseudocode out of the server. */
+    /**
+     * The response keys that carry pseudocode out of the server -- or, for
+     * {@code line_map}, its line numbering and addresses, which are as variant-specific
+     * as the text (#651).
+     */
     private static final Pattern EMITS_C = Pattern.compile(
-        "\\.put\\(\"(decompiled|decompiled_code|call_context)\"\\s*,");
+        "\\.put\\(\"(decompiled|decompiled_code|call_context|line_map)\"\\s*,");
 
     /** A method declaration at class-body indent, which is where this codebase puts them. */
     private static final Pattern METHOD_DECL = Pattern.compile(

@@ -112,8 +112,15 @@ public class FunctionBundleService {
                                + "literal-pool words, and the memory the decompiled code reads and "
                                + "writes, so a register reached as base + offset is listed by its "
                                + "own address; a pool value is written value<word; asking for refs "
-                               + "decompiles). "
-                               + "Omit or leave empty for the full bundle.") String fieldsParam,
+                               + "decompiles), line_map (one entry per line of decompiled_code: "
+                               + "{line_number, address, addresses}; addresses is every address the "
+                               + "line's code covers, sorted, address the lowest of them and the one "
+                               + "to put a comment at; both are empty/null for a line with no code of "
+                               + "its own -- blank, a brace, a declaration, a rendered comment -- so "
+                               + "use the nearest mapped line; asking for line_map decompiles, and it "
+                               + "is returned ONLY when named here). "
+                               + "Omit or leave empty for the full bundle, which is every field "
+                               + "except line_map.") String fieldsParam,
             @Param(value = "include_call_context", defaultValue = "true",
                    description = "Include each caller's decompiled call-site line. Costs one "
                                + "decompilation per unique caller (~43ms); set false for the "

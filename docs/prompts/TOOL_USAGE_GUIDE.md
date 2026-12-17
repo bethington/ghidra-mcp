@@ -451,6 +451,19 @@ set_comment(address, comment, type="plate|pre|eol|post|repeatable", program="")
 need — including for the "every documented global carries a comment" rule.
 Passing an empty `comment` clears that comment type at the address.
 
+### Putting a comment on a line of the decompiled C (v7.3.0+)
+
+`get_functions(function=..., fields="decompiled_code,line_map")` returns, beside the
+C, one entry per line: `{line_number, address, addresses}`. Line `n` is line `n` of
+`decompiled_code` (counting from 1). To comment a line, `set_comment` at its
+`address`, the lowest address on it. To show an existing comment, put it on the line
+whose `addresses` holds the comment's address. Blank lines, braces, declarations and
+rendered comments have `address: null`; use the nearest mapped line.
+
+`line_map` is opt-in: the full bundle (no `fields=`) leaves it out. It carries the
+`language_id` + `variant` stamp like the C, because a different variant would give
+different lines at different addresses.
+
 ## Flow Repair (v5.17.0+)
 
 ```text
