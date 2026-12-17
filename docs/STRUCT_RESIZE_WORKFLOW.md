@@ -51,7 +51,7 @@ POST /recreate_struct
 - An embedded copy that has no room to grow (the field after it is in the way) keeps its old length; the response lists each one under `warnings`. Make room in the parent, then set the field's type again with `modify_struct_field`.
 - `category_path` (or `category`) limits the lookup to that category, and is where a new structure is created. Without it the name is matched in any category and a new structure goes in the root.
 - `description` replaces the description; leave it out to keep the existing one.
-- An existing type of another kind (union, typedef, enum) cannot be rewritten as a structure: with `force=true` it is deleted and replaced, which breaks what used it.
+- An existing type of another kind (union, typedef, enum) cannot be rewritten as a structure: it is deleted and replaced, which breaks what used it. That takes `force=true`, unless it is a 1-byte placeholder.
 - If any field fails to resolve, nothing changes.
 
 Use when `resize_struct` cannot apply or you are rebuilding from `get_struct_layout` output.

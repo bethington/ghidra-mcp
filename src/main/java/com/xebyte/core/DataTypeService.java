@@ -1423,10 +1423,11 @@ public class DataTypeService {
      * type had the same name but none of the old one's users.
      *
      * <p>Only an existing type of another kind (union, typedef, enum) is still
-     * deleted and replaced, with force, since a structure cannot take its place.
+     * deleted and replaced, since a structure cannot take its place: with force, or
+     * without it when it is a 1-byte placeholder.
      */
     @McpTool(path = "/recreate_struct", method = "POST",
-            description = "Replace a structure's fields in one step (fields shape as create_struct). An existing structure is rewritten IN PLACE, so fields and pointers in other types that use it stay valid; an embedded copy with no room to grow is reported in warnings. A 1-byte placeholder/Demangler stub is replaced without force (replace_placeholder, default true); a full-sized structure needs force=true. An existing type of another kind (union, typedef, enum) is deleted and replaced only with force=true, which breaks what used it. With no existing type it creates one. Use resize_struct to change only the size.",
+            description = "Replace a structure's fields in one step (fields shape as create_struct). An existing structure is rewritten IN PLACE, so fields and pointers in other types that use it stay valid; an embedded copy with no room to grow is reported in warnings. A 1-byte placeholder/Demangler stub is replaced without force (replace_placeholder, default true); a full-sized structure needs force=true. An existing type of another kind (union, typedef, enum) is deleted and replaced, which breaks what used it: with force=true, or without it when it is a 1-byte placeholder. With no existing type it creates one. Use resize_struct to change only the size.",
             category = "datatype", access = ToolAccess.WRITE)
     public Response recreateStruct(
             @Param(value = "name", source = ParamSource.BODY,
