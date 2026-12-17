@@ -223,6 +223,30 @@ public class StructToolsGhidraTest {
         assertEquals(8, stored.getLength());
     }
 
+    @Test public void recreateStructOverANonStructureReportsTheSameShape() throws Exception {
+        ok(call("/create_enum", Map.of("name", "E", "category", "/Types", "values", "{\"A\": 1}")));
+        JsonObject result = ok(call("/recreate_struct", Map.of("name", "E", "category", "/Types", "force", true,
+            "size", 16, "fields", "[{\"name\": \"a\", \"type\": \"int\"}]")));
+        assertTrue(dtm().getDataType("/Types/E") instanceof Structure);
+        assertEquals(16, dtm().getDataType("/Types/E").getLength());
+        assertEquals("/Types/E", result.get("path").getAsString());
+        assertEquals("/Types", result.get("category").getAsString());
+        assertEquals("deleted_and_created", result.get("mode").getAsString());
+        assertEquals(16, result.get("size").getAsInt());
+    }
+
+    @Test public void recreateStructReportsHowItReplaced() throws Exception {
+        createReproPair();
+        JsonObject replaced = ok(call("/recreate_struct", Map.of("name", "_ReproChild", "category", "/ghidra-mcp",
+            "force", true, "fields", "[{\"name\": \"x\", \"type\": \"int\"}]")));
+        assertEquals("replaced_in_place", replaced.get("mode").getAsString());
+        JsonObject created = ok(call("/recreate_struct", Map.of("name", "Fresh",
+            "fields", "[{\"name\": \"x\", \"type\": \"int\"}]")));
+        assertEquals("created", created.get("mode").getAsString());
+        assertEquals("/Fresh", created.get("path").getAsString());
+        assertEquals("/", created.get("category").getAsString());
+    }
+
     @Test public void recreateStructAppliesTheMinimumSize() throws Exception {
         createReproPair();
         ok(call("/recreate_struct", Map.of("name", "_ReproChild", "category", "/ghidra-mcp", "force", true,

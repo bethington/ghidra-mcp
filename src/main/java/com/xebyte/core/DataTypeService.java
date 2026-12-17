@@ -396,7 +396,7 @@ public class DataTypeService {
     /**
      * Create a new structure data type with specified fields
      */
-    @McpTool(path = "/create_struct", method = "POST", description = "Create a structure data type. Body fields must be a JSON array of objects; each object needs name and type, with optional offset. Example fields: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]. Type may be any resolvable Ghidra data type or existing struct name. Set replace_placeholder=true to delete a 1-byte demangler/placeholder type with the same name before creating. To change size of an existing struct in place, use resize_struct; for atomic delete+recreate, use recreate_struct (see docs/STRUCT_RESIZE_WORKFLOW.md).", category = "datatype", access = ToolAccess.WRITE)
+    @McpTool(path = "/create_struct", method = "POST", description = "Create a structure data type. Body fields must be a JSON array of objects; each object needs name and type, with optional offset. Example fields: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]. Type may be any resolvable Ghidra data type or existing struct name. Set replace_placeholder=true to delete a 1-byte demangler/placeholder type with the same name before creating. To change size of an existing struct in place, use resize_struct; to replace an existing struct's fields in place, use recreate_struct (see docs/STRUCT_RESIZE_WORKFLOW.md).", category = "datatype", access = ToolAccess.WRITE)
     public Response createStruct(
             @Param(value = "name", source = ParamSource.BODY,
                    description = "New structure type name, for example ConfigEntry or SkillTableEntry") String name,
@@ -1606,12 +1606,25 @@ public class DataTypeService {
 
         Response created = createStruct(name, fieldsJson, false, program, categoryPath, description);
         if (!(created instanceof Response.Err)) {
-            if (size <= 0) return created;
-            Response resized = resizeStruct(categoryPath == null || categoryPath.isBlank()
-                    ? name : category(categoryPath).getPath() + "/" + name, size, true, true, program);
-            return resized instanceof Response.Err err
-                    ? Response.err("Created struct but post-create resize failed: " + err.message())
-                    : resized;
+            String path = category(categoryPath).getPath();
+            path = (path.endsWith("/") ? path : path + "/") + name;
+            if (size > 0) {
+                Response resized = resizeStruct(path, size, true, true, program);
+                if (resized instanceof Response.Err err) {
+                    return Response.err("Created struct but post-create resize failed: " + err.message());
+                }
+            }
+            // Same shape as the in-place path, so a caller reads one response whichever ran.
+            DataType made = dtm.getDataType(path);
+            Map<String, Object> extras = new LinkedHashMap<>();
+            extras.put("name", name);
+            extras.put("path", made.getPathName());
+            extras.put("category", made.getCategoryPath().getPath());
+            extras.put("field_count", ((Structure) made).getNumDefinedComponents());
+            extras.put("size", made.getLength());
+            extras.put("mode", "deleted_and_created");
+            return Response.success("Deleted " + originalBackup.getPathName() + " (not a structure) and created '"
+                    + made.getPathName() + "' (" + made.getLength() + " bytes)", extras);
         }
 
         // Restore the original we deleted so the operation is net-zero rather than destructive.
