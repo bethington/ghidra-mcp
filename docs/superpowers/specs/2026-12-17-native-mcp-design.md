@@ -179,6 +179,12 @@ These are closed before the plan is written; see "Open before approval".
 
 ## Design
 
+**Read "Decided 2026-12-18" first.** This section was written before those
+decisions and describes the full surface of the bridge. Where the two
+differ, the decisions win: for 7.4 that means no facade or hybrid mode, no
+SSE transport, and no 2026-07-28 protocol. The passages on those
+three stay here as the description of what a later release would port.
+
 ### Shape
 
 ```text
@@ -231,8 +237,11 @@ scripts, fun-doc ──plain HTTP───────────────�
     `notifications/resources/updated`, `notifications/cancelled`,
     `notifications/progress`; GET stream for server-sent messages; session id
     header; `MCP-Protocol-Version` header.
-  - 2026-07-28: the per-request protocol as the bridge serves it today,
-    including `server/discover`, `subscriptions/listen` and `resultType`.
+  - 2026-07-28: the per-request protocol, including `server/discover`,
+    `subscriptions/listen` and `resultType`. **Not in 7.4, on any
+    transport** (decided 2026-12-18): the bridge serves it on stdio only and
+    refuses it on stateful HTTP (finding 1), so the `/mcp` form has nothing
+    to match. A client offering it is negotiated down to 2025-11-25.
   - Every version the bridge negotiates today is accepted, so no client
     regresses. The builder confirms the exact list from the bridge and the
     Python SDK it pins.
@@ -880,49 +889,75 @@ written twice.
    `UnixDomainSocketAddress`). If it can, the Python bridge's TCP detour and
    its pid-matching enrichment are gone; if not, they move to the launcher.
    The Unix-socket part of item 1 answers this.
-5. **Specify the 2026-07-28 protocol over `/mcp`, or leave it out of 7.4.**
-   The bridge refuses it on stateful HTTP (finding 1), so "as the bridge
-   serves it today" describes stdio only and there is nothing to record and
-   match. Either this doc states the HTTP behaviour (which requests carry no
-   session, how `subscriptions/listen` streams are filtered and ended, what
-   the per-request query settings do), or the preview serves the handshake
-   versions only and 2026-07-28 follows.
-6. **Clean the branch.** Commit `2b1b51db` rewrote `ghidra-mcp-setup.ps1`,
-   `gradlew.bat` and `tools/launch-ghidra-scoped.ps1` with whitespace-only
-   changes (about 2,970 lines). Revert them before this branch becomes a PR.
+5. ~~Specify the 2026-07-28 protocol over `/mcp`, or leave it out of 7.4.~~
+   **Decided 2026-12-18:** left out of 7.4 on every transport; see the
+   decisions below.
+6. ~~Clean the branch.~~ **Done 2026-12-18** in commit `952a2c4d`, which
+   restored the three scripts that `2b1b51db` had rewritten with
+   whitespace-only changes.
 
-Decisions for Ben, raised by the reviews and not yet made. The first four
-size step 4 and the launcher, so they come before the plan:
+### Decided 2026-12-18 (decided by Ben)
 
-- **A launcher that connects to one project and nothing else?** Most of the
-  launcher's size is choosing and switching between instances:
-  `list_instances`, `connect_instance`, the facade's `ghidra_connect`, and the
-  rules that keep a queued request on the instance it was admitted against. A
-  launcher that takes `--project` (or the single running instance) and stays
-  there needs none of that. The cost is losing mid-session instance
-  switching, which the bridge has today.
+Each was put to Ben as a question with a recommendation. Where his answer
+differs from the recommendation, the entry says so.
 
-- **Is anything dropped on purpose?** Candidates: the facade and hybrid expose
-  modes, and the deprecated SSE transport. Each one dropped shrinks step 4;
-  each is a visible change for whoever uses it. The inventory adds weight to
-  the facade question: it is 646 lines, four of its ten rows are untested, and
-  four of the sixteen findings (2 to 5) are in it.
-- **The sixteen findings.** Most have an obvious answer (use the resolved
-  program; make `import_file` invalidate; one truthy rule). Four change what a
-  client sees and need a yes from Ben: fuzzy execution in `ghidra_call` (3),
-  whether unsubscribing stops updates (7), whether unknown arguments are
-  rejected (2), and whether the launcher deletes stale sockets (14).
-- **Non-loopback binds.** The bridge supports them with
-  `GHIDRA_MCP_ALLOWED_HOSTS` and an opt-out of the rebinding check. Whether
-  `/mcp` carries those over or stays loopback-plus-token only is a scope
-  decision; the Docker multi-instance plan below depends on the answer.
-- **Default for `GHIDRA_MCP_ALLOWED_ORIGINS`.** Empty (browser clients such as
-  MCP Inspector need a token or an explicit entry) or pre-filled with
-  Inspector's default origin.
-- **Preview in two steps?** The URL path is complete after step 4, and nine of
-  the ten clients in the table can use it. Releasing it as the preview then,
-  with the launcher following, gets feedback one step earlier; the cost is a
-  preview that does not cover Claude Desktop at first.
+**Scope:**
+
+- **The launcher keeps instance switching.** `list_instances`,
+  `connect_instance` and the rules that keep a queued request on the instance
+  it was admitted against are all ported. The recommendation was a launcher
+  that connects to one project only; Ben chose parity. The launcher stays the
+  largest piece of the preview.
+- **Facade and hybrid expose modes are not in 7.4.** The preview serves full
+  mode only, and its notes ask who uses the other two. They are ported before
+  8.0 only if someone answers; otherwise they go with the bridge. Findings 3,
+  4 and 5 are in the facade and wait on that outcome.
+- **The old SSE transport is dropped.** It goes on the drop list and ends with
+  the bridge in 8.0.
+- **Non-loopback binds are allowed only with a token.** `/mcp` refuses to
+  listen beyond loopback unless `GHIDRA_MCP_AUTH_TOKEN` is set, and
+  `GHIDRA_MCP_ALLOWED_HOSTS` carries over. The bridge's opt-out that allows a
+  non-loopback bind without a token is not ported.
+- **7.4 has no 2026-07-28 protocol, on any transport.** It serves the four
+  handshake versions over `/mcp` and through the launcher, and a client that
+  offers 2026-07-28 is negotiated down to 2025-11-25. Serving it on stdio
+  alone would make the launcher translate it into handshake-era HTTP, which
+  is new work in the largest piece. Both forms are specified and added in a
+  later release. A client that uses 2026-07-28 over the bridge's stdio today
+  loses it in the preview; that goes on the drop list. **Not checked:** that
+  protocol has no `initialize`, so whether a given client falls back to a
+  handshake version when `server/discover` is refused depends on the client.
+  The `mcp` 2.x experiment in "Open before approval" item 1 measures it.
+- **One preview, after step 5.** It covers every client, Claude Desktop
+  included. The two-step preview is not taken.
+
+**Behaviour that changes for a client (each goes on the drop list):**
+
+- **Unknown arguments are rejected** (finding 2). A call to a listed tool
+  with an argument the tool does not have fails with an error that names the
+  argument and the valid ones. Known `@Param` aliases still pass.
+- **Subscriptions follow the spec** (finding 7). Updates go only to clients
+  that subscribed and stop on unsubscribe. Reading a resource no longer
+  subscribes.
+- **The launcher never deletes a file** (finding 14). It skips a socket that
+  nothing answers on. The Ghidra extension removes its own stale sockets when
+  it starts.
+- **Tool names lose the `_2` suffix** (finding 15). `debugger_status_2`
+  becomes `debugger_status` with no alias; the 7.4 notes list the renamed
+  tools.
+
+**Limits and defaults:**
+
+- **The concurrency cap is per session, with a server total** (finding 16).
+  Each session keeps the cap it has today, and a server-wide total bounds the
+  queue. Tool bodies still run one at a time behind the global lock, so this
+  sets queue depth and fairness, not speed.
+- **`GHIDRA_MCP_ALLOWED_ORIGINS` defaults to empty.** A browser client such as
+  MCP Inspector needs a token or an explicit entry.
+
+**Still open:** the other findings (1, 6, and 8 to 13) have the obvious
+answers given under "Found in the inventory" and are confirmed when the corpus
+is extended in step 1. The facade's findings wait on the preview.
 
 ## Left to the builder
 
