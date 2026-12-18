@@ -1,6 +1,6 @@
 # Native MCP in Ghidra (#114) — design
 
-Status: draft for approval · Preview: a 7.x minor · Bridge removal: 8.0 ·
+Status: draft for approval · Preview: 7.4 · Bridge removal: 8.0 ·
 Issue: #114 · Date: 2026-12-17, revised 2026-12-18 after design review
 
 ## Why
@@ -282,8 +282,20 @@ itself. One Ghidra JVM now serves every client, so:
 ### The Python bridge
 
 - **Frozen** from the start of this work (decided by Ben): bug fixes only.
-- **7.x preview:** native `/mcp` and the launcher ship beside the bridge,
-  marked preview. Docs lead with the bridge; the launcher is opt-in.
+- **7.4 preview** (7.3 is already scoped; decided by Ben): native `/mcp` and
+  the launcher ship beside the bridge, marked preview. Docs lead with the
+  bridge; native is opt-in.
+- **Preview feedback** (decided by Ben):
+  - one pinned GitHub issue, "Native MCP preview feedback", linked from the
+    release notes, the README and the "Copy MCP client config" dialog, so
+    reports land in one place; any text posted there by the agent goes
+    through reviewed posting;
+  - a short "Try the native MCP preview" section in the README: what it is,
+    how to configure a client with the menu item, how to go back to the
+    bridge, and where to report;
+  - the 8.0 removal proceeds only after the preview has been out for at least
+    one release cycle and its open reports are triaged (my call on the
+    threshold).
 - **8.0:** once the gate passes, the last PR deletes `python/bridge_mcp_ghidra/`,
   its unit tests, the wheel and console script and their CI/release steps, and
   moves what depended on it: `tools/bridge_via_tunnel.py` (a port forward plus
@@ -303,6 +315,18 @@ itself. One Ghidra JVM now serves every client, so:
   bridge first, so it records today's behaviour, not the new code's.
 - Java unit tests for the protocol layer, transport groundwork and each
   behaviour in the table, ported from the bridge's tests where they exist.
+- **`/mcp` in CI** (decided by Ben). The corpus needs a live Ghidra and no
+  self-hosted runner exists, so the gate alone would catch `/mcp` regressions
+  only when someone runs it by hand. The real-Ghidra tier
+  (`src/test/java/com/xebyte/core/*GhidraTest.java`, `ProgramBuilder`, no
+  running Ghidra) therefore starts an `McpHttpServer` in-process with the core
+  services over a built program and drives `/mcp` through a real socket, on
+  TCP and the Unix socket: initialize and negotiation for each protocol
+  version, `tools/list` paging, `tools/call`, a streamed progress
+  notification, cancellation, the session store surviving a server
+  stop/start, the project check, and the security rules (Origin, content
+  type, preflight, token). These classes live in `com.xebyte.core` so CI's
+  test glob selects them.
 - The gate: the full corpus against the bridge, native `/mcp` over HTTP, and
   the launcher over stdio (Unix socket and TCP). All must match, or each
   difference is reviewed and accepted in the corpus.
@@ -319,7 +343,7 @@ itself. One Ghidra JVM now serves every client, so:
 2. Unix socket streaming; `/mcp` executor and stream accounting.
 3. `/mcp` protocol layer, session store, security rules, project check.
 4. Behaviour parity, table row by row.
-5. Launcher and "Copy MCP client config". → **7.x preview release.**
+5. Launcher and "Copy MCP client config". → **7.4 preview release.**
 6. Bridge removal and doc moves. → **8.0.**
 
 The debugger port runs separately and lands whenever it is ready.
