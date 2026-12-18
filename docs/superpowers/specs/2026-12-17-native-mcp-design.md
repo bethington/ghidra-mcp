@@ -2,7 +2,7 @@
 
 Status: draft for approval · Preview: 7.4 · Bridge removal: 8.0 ·
 Issue: #114 · Date: 2026-12-17, revised 2026-12-18 after two design reviews ·
-Not ready to approve until "Open before approval" below is closed
+"Open before approval" was closed 2026-12-18; waiting for Ben to approve
 
 ## Why
 
@@ -146,19 +146,68 @@ Python MCP SDK client (`mcp` 1.28.1, Streamable HTTP), negotiating protocol
 
 The hand-written-protocol choice and the JDK server hold for what was tried.
 
+### Second spike round (2026-12-18)
+
+A rebuilt throwaway server (same shape: JDK HTTP server, virtual threads,
+Gson, hand-written protocol, handshake versions only) and a JDK-only
+Unix-socket prototype. Nothing here is product code.
+
+**The `mcp` 2.3.0 client (the version the bridge pins).**
+
+- Default mode (`auto`): it first sends `server/discover` at 2026-07-28 with
+  no session. The spike answered "method not found" (-32601); the client
+  then sent `initialize` asking for 2025-11-25 and carried on. So a server
+  with no 2026-07-28 support is handled by this client without any setting.
+- `legacy` mode: `initialize` directly, same result.
+- In both: `tools/list`, a JSON `tools/call`, and a streamed `tools/call`
+  whose five progress notifications arrived 1.00 s apart (at 1.0, 2.0, 3.0,
+  4.0 and 5.0 s). The GET stream delivered a server-pushed
+  `tools/list_changed`.
+- Pinned to `2026-07-28` it skips the probe and fails on the first result,
+  as expected of a handshake-only server. It also showed a spike bug the
+  real server must not have: a request with no session id that is not
+  `initialize` was answered instead of refused.
+
+**A streamed Unix socket from Java, with no library.** `ServerSocketChannel`
+and `SocketChannel` on `UnixDomainSocketAddress`, HTTP/1.1 with chunked
+`text/event-stream`, server and client both Java:
+
+| | Windows 11, JDK 25 | Linux (WSL2 Ubuntu), JDK 21 |
+| --- | --- | --- |
+| Five events one second apart on a POST response | 1.01 to 5.02 s | 1.03 to 5.03 s |
+| Server push on a GET stream | 2.02 s | 2.01 s |
+| A further event after 20 s of silence | 22.02 s | 22.02 s |
+| Stream ends cleanly | yes | yes |
+
+So the Java launcher can use the Unix socket on Windows, and the Python
+bridge's TCP detour there is not needed. Not covered: the product's own
+`UdsHttpServer`, which still buffers; this shows the platform allows the
+rewrite, not that the rewrite is done.
+
+**Real clients on the URL.** Each was given
+`http://127.0.0.1:18114/mcp` through its own configuration.
+
+| Client | What the server saw | Tool call |
+| --- | --- | --- |
+| Claude Code 2.1.311 (`--mcp-config`, `"type":"http"`) | `server/discover` at 2026-07-28, then `initialize` at 2025-11-25, the GET stream, `tools/list` | not reached: the CLI's own login had expired |
+| Codex CLI 0.155.0 (`mcp_servers.x.url`) | `initialize` at 2025-06-18, the GET stream, `tools/list`, `DELETE` on exit | not reached: the CLI's model setting was refused by its provider |
+| Cursor | not run: not installed on the test machine | |
+
+Two things follow. Clients ask for different handshake versions (2025-06-18
+and 2025-11-25 seen), so the server must serve each, not only the newest.
+And Claude Code, like the SDK, probes 2026-07-28 first and falls back on a
+plain "method not found", which is how the 7.4 server will answer it.
+
 ### What the evidence does not cover yet
 
-- The spike's client was `mcp` 1.28.1; the bridge pins `mcp>=2.3.0,<3.0.0`.
-  The 2.x client was not run.
-- Only protocol 2025-11-25 was negotiated. The sessionless 2026-07-28 protocol
-  (`server/discover`, `subscriptions/listen`) was not exercised.
-- The Unix socket was not touched (see Transport groundwork), on any platform.
-  Windows is where its socket directory and client support differ most.
-- No real client was pointed at it. The table above is from vendor docs, and
-  the Claude Desktop row, which is the whole reason the launcher exists, rests
-  partly on one user report.
-
-These are closed before the plan is written; see "Open before approval".
+- **Claude Desktop with a `url` entry: not run** (skipped by Ben,
+  2026-12-18). The launcher is planned as required, on the evidence in the
+  client table: vendor docs and one user report.
+- **A tool call from a real client.** Claude Code and Codex CLI got as far as
+  `tools/list`; neither made a call, for reasons on the client's side.
+- **Cursor**, and the seven other URL clients in the table, are still from
+  vendor docs.
+- **The 2026-07-28 protocol** was not exercised and is not in 7.4.
 
 ## Approaches considered
 
@@ -868,26 +917,26 @@ product code. **The plan is not written until this section is closed:** each
 item below can change what the plan contains, so a plan written first is
 written twice.
 
-1. **Finish the spike** (see "What the evidence does not cover yet"). Each
-   part is hours of work and each can change the architecture:
-   - **Claude Desktop with a `url` entry.** If it works, the launcher's main
-     reason goes and the roughly 1,950 lines mapped to it become optional.
-   - **A streaming Unix socket from Java, on Windows and Linux.** If it does
-     not work on Windows, the launcher's transport there is TCP only.
-   - **The `mcp` 2.x client in both protocol eras.** The spike ran 1.28.1 on
-     2025-11-25 only.
-   - **Claude Code and Cursor pointed at the spike's URL**, so the client
-     table is measured and not read from vendor docs.
+1. **Finish the spike.** Results are under "Second spike round".
+   - ~~The `mcp` 2.x client.~~ **Done 2026-12-18:** 2.3.0 works in its
+     default and legacy modes and falls back from 2026-07-28 unaided.
+   - ~~A streaming Unix socket from Java, on Windows and Linux.~~ **Done
+     2026-12-18:** works on both.
+   - ~~Claude Code pointed at the spike's URL.~~ **Done 2026-12-18** up to
+     `tools/list`, with Codex CLI as a second client. Cursor was not run.
+   - **Claude Desktop with a `url` entry: skipped** (decided by Ben,
+     2026-12-18). The launcher stays in the plan as required. If someone
+     later shows that a `url` entry works, the launcher becomes optional
+     for that client; nothing else in the design changes.
 2. ~~Complete the "What moves from the bridge" table.~~ **Done 2026-12-18**;
    see that section. What it leaves open: the tests were matched by name, so
    each "untested" row and each "as read" finding is confirmed by running the
    bridge when the conformance corpus is extended (PR 1), not before.
 3. ~~Write the drop list.~~ **Done 2026-12-18**; see "Drop list". Rows
    marked "my call" stand unless Ben changes them.
-4. **Confirm the Java launcher can open a Unix socket on Windows** (JDK 16+
-   `UnixDomainSocketAddress`). If it can, the Python bridge's TCP detour and
-   its pid-matching enrichment are gone; if not, they move to the launcher.
-   The Unix-socket part of item 1 answers this.
+4. ~~Confirm the Java launcher can open a Unix socket on Windows.~~ **Done
+   2026-12-18:** it can, so the Python bridge's TCP detour and its
+   pid-matching enrichment are not ported.
 5. ~~Specify the 2026-07-28 protocol over `/mcp`, or leave it out of 7.4.~~
    **Decided 2026-12-18:** left out of 7.4 on every transport; see the
    decisions below.
