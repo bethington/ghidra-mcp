@@ -87,6 +87,56 @@ install or start.
   `tools/list` and `tools/call`, speaks only protocol 2024-11-05, and runs the
   bridge with `--no-lazy`.
 
+## Evidence gathered before planning (2026-12-18)
+
+### Which clients can use a local URL directly
+
+From each vendor's own docs, checked 2026-12-18 (not yet tried against 8089):
+
+| Client | Direct `http://127.0.0.1:8089/mcp` | Config key |
+| --- | --- | --- |
+| Claude Code | yes, headers supported | `claude mcp add --transport http …` / `.mcp.json` `"type":"http"` |
+| Cursor | yes | `mcp.json` `"url"` + `"headers"` |
+| VS Code (Copilot) | yes | `.vscode/mcp.json` `"type":"http"` |
+| Windsurf | yes | `"serverUrl"` + `"headers"` |
+| Cline | yes | `"type":"streamableHttp"` (without it, legacy SSE) |
+| Continue | yes | `type: streamable-http` |
+| Zed | yes (only https examples) | `context_servers` `"url"` |
+| Codex CLI | yes | `[mcp_servers.x] url = …`, `bearer_token_env_var` |
+| Gemini CLI | yes | `"httpUrl"` (`"url"` means SSE) |
+| **Claude Desktop** | **no** | custom connectors connect from Anthropic's cloud and cannot reach 127.0.0.1; `claude_desktop_config.json` documents stdio only, and a user report says a `url` entry wiped the section |
+
+Consequence: **the URL is the main path for most clients, and the launcher is
+required for Claude Desktop**, likely the largest single group of end users.
+Both stay in scope. "Copy MCP client config" offers a per-client choice and
+emits each client's own key names (`url`, `serverUrl`, `httpUrl`,
+`"type":"http"`, `"type":"streamableHttp"`), since they differ.
+
+### Streaming spike on the JDK HTTP server
+
+A throwaway single-file server (`com.sun.net.httpserver`, virtual-thread
+executor, Gson, ~150 lines, hand-written protocol) was driven by the official
+Python MCP SDK client (`mcp` 1.28.1, Streamable HTTP), negotiating protocol
+2025-11-25. Results:
+
+- `initialize`, session header, `tools/list`, `tools/call` all interoperate.
+- A `tools/call` answered as an SSE stream (`sendResponseHeaders(200, 0)`,
+  chunked, flush per event) delivered **8 progress notifications 1.00 s apart
+  in real time**, then the result: no buffering.
+- The client's GET stream received a server-pushed `tools/list_changed` and
+  stayed open ~85 s, including 40 s with no traffic.
+- A call that wrote **nothing for 45 s** completed normally: the JDK server's
+  defaults (`sun.net.httpserver.idleInterval` and `maxRspTime` unset) do not
+  close an active or silent response.
+- Found: the server notices a vanished client only when it next writes, so the
+  spike's GET handler outlived the client's `DELETE`. The real implementation
+  must end a session's streams on `DELETE` and write a periodic SSE comment
+  heartbeat so dead streams are detected and their threads freed.
+
+The hand-written-protocol choice and the JDK server hold. The risk that
+remains is the Unix socket, which the spike did not touch (see Transport
+groundwork).
+
 ## Approaches considered
 
 1. **Native `/mcp` in `McpHttpServer` plus a small Java stdio launcher.**
@@ -127,7 +177,9 @@ scripts, fun-doc ──plain HTTP───────────────�
   `notifications/cancelled`. Tool execution through `/mcp` is bounded by a
   semaphore, default 4 like the bridge's `GHIDRA_MCP_MAX_CONCURRENT_REQUESTS`.
   Long-lived streams are excluded from the activity and slow-request
-  accounting and are closed promptly on `stop()`.
+  accounting and are closed promptly on `stop()`. Streams end on the session's
+  `DELETE` and carry a periodic SSE comment heartbeat, because a write is the
+  only way the JDK server learns a client has gone (found in the spike).
 - `/mcp` is matched exactly on both transports (the Unix socket's prefix
   matching must not route `/mcpX` to it).
 
