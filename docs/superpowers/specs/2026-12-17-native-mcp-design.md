@@ -24,15 +24,20 @@ runtime the replacement can rely on.
   is a change from #114's "headless first").
 - It works with clients that can only start a local process (stdio) and with
   clients that can connect to a URL (Streamable HTTP).
+- The Python bridge is **removed in 8.0** (decided by Ben, 2026-12-17), once
+  the native server passes the gate below. One MCP implementation, no Python
+  in the product.
 - Same tool surface, same results: the #553 conformance corpus
   (`tests/conformance/`) passes against the native server with no snapshot
   drift other than differences reviewed and accepted one by one.
 
 ## Non-goals
 
-- Removing the Python bridge in 8.0. It stays as a supported fallback.
-- Changing the plain HTTP API on :8089 or the UDS socket. #114 promised
-  publicly that it stays; scripts and `fun-doc` depend on it.
+- Changing the plain HTTP API on :8089 or the UDS socket (kept, decided by
+  Ben). #114 promised publicly that it stays; it is generated from the same
+  annotations as the MCP tools, so it costs almost nothing; and fun-doc, the
+  integration suite, the deploy/release regression tier and its evidence gate,
+  `tools/` scripts and the Docker healthcheck all depend on it.
 - New tools or changed tool behaviour. This moves where MCP is spoken, nothing
   else.
 - Lower latency as a requirement.
@@ -178,20 +183,29 @@ not migrated wholesale. Instead:
   `remove_breakpoint`, `list_breakpoints`, `registers`, `read_memory`,
   `stack_trace`.
 - The rest (`continue`, `step_into`, `step_over`, `resolve_ordinal`,
-  `read_args`) stay as bridge proxies under the bridge freeze below, and are
-  not offered natively (my reading of the decision; `continue` and the steps
-  overlap `DebuggerService`'s `resume` and `step` under other names).
+  `read_args`) are dropped with the bridge (my call, from "port only the
+  generic gaps"): `continue` and the steps duplicate `DebuggerService`'s
+  `resume` and `step` under other names, and `resolve_ordinal` / `read_args`
+  are served by the debugger server in `d2-game-exe` itself.
 - `DebuggerService` is GUI-only, so native debugger tools exist on the GUI
   server only, as today.
 - The corpus's 18 `debugger_*` cases are rewritten against the native tools
   where a native tool exists; the remainder are an accepted, listed
   difference.
 
-### The Python bridge in 8.0
+### The Python bridge
 
-- Supported as the fallback #114 promised, and **frozen** (decided by Ben):
-  bug fixes only. New MCP-level behaviour lands in Java alone, so nothing is
-  built twice.
+- **Frozen while the native server is built** (decided by Ben): bug fixes
+  only, so nothing is built twice and the corpus compares against a fixed
+  reference.
+- **Removed in 8.0** (decided by Ben) by the last PR of this work, after the
+  gate passes. That PR deletes `python/bridge_mcp_ghidra/`, its unit tests, the
+  wheel and console script and their release/CI steps, and moves what depended
+  on the bridge to `/mcp` or the launcher: `tools/bridge_via_tunnel.py` (native
+  MCP over HTTP goes through a tunnel as-is), the Docker compose's bridge
+  sidecar, the setup guide, README and `CLAUDE.md`.
+- 8.0's release notes name the removal as a breaking change, with the
+  launcher configuration that replaces each bridge setup.
 - Docs and the setup guide lead with the launcher; the bridge moves to a
   "Python bridge (alternative)" section.
 
@@ -205,8 +219,8 @@ not migrated wholesale. Instead:
   what it cannot see today: lazy groups and `tools/list_changed`, facade mode,
   `tools/list` pagination, resources, subscriptions and invalidation after
   writes, cancellation and progress, the 8 MiB cap, the session guard, and the
-  2026-07-28 protocol. Each new case must pass against the bridge first, so it
-  records today's behaviour rather than the new code's.
+  2026-07-28 protocol. Each new case must pass against the (frozen) bridge
+  first, so it records today's behaviour rather than the new code's.
 - The gate: the full corpus (`read`, `write`, snapshots) run against the
   bridge, against native `/mcp` over HTTP, and against the launcher over stdio.
   The three must match, or each difference is reviewed and accepted in the
