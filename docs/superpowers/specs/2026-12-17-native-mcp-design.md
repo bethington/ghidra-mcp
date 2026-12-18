@@ -1,243 +1,337 @@
 # Native MCP in Ghidra (#114) — design
 
-Status: draft for approval · Target: 8.0 · Issue: #114 · Date: 2026-12-17
+Status: draft for approval · Preview: a 7.x minor · Bridge removal: 8.0 ·
+Issue: #114 · Date: 2026-12-17, revised 2026-12-18 after design review
 
 ## Why
 
 End users should not have to install Python to use Ghidra MCP. Today every
 MCP client reaches Ghidra through the Python bridge (`bridge_mcp_ghidra`,
-~8,200 lines in 22 modules), so a working setup needs a Python interpreter,
+8,216 lines in 22 modules), so a working setup needs a Python interpreter,
 `uv` or `pip`, and the bridge wheel, on top of Ghidra itself. That is the one
 reason for this work (decided by Ben, 2026-12-17). Lower latency or a smaller
 Docker setup may follow, but they are not what this is for and do not decide
 any trade-off below.
 
-Every end user already has a JDK: Ghidra 12.2 requires Java 25. Java is the
-runtime the replacement can rely on.
+The end state: launch Ghidra, point the MCP client at it, nothing else to
+install or start.
 
 ## Goals
 
 - An end user installs the Ghidra extension and points an MCP client at it,
   with nothing else to install.
 - It works for the **GUI plugin** and the **headless server** alike. Most end
-  users run the GUI plugin, so a headless-only answer would miss the goal (this
-  is a change from #114's "headless first").
+  users run the GUI plugin, so a headless-only answer would miss the goal (a
+  change from #114's "headless first").
 - It works with clients that can only start a local process (stdio) and with
   clients that can connect to a URL (Streamable HTTP).
-- The Python bridge is **removed in 8.0** (decided by Ben, 2026-12-17), once
-  the native server passes the gate below. One MCP implementation, no Python
-  in the product.
-- Same tool surface, same results: the #553 conformance corpus
-  (`tests/conformance/`) passes against the native server with no snapshot
-  drift other than differences reviewed and accepted one by one.
+- Same tool surface, same results: the conformance corpus
+  (`tests/conformance/`), extended as described below, passes against the
+  native server with no drift other than differences reviewed and accepted one
+  by one.
+- The Python bridge is **removed in 8.0** (decided by Ben), after native MCP
+  has shipped beside it as a preview in a 7.x minor and passed the gate.
 
 ## Non-goals
 
-- Changing the plain HTTP API on :8089 or the UDS socket (kept, decided by
+- Changing the plain HTTP API on :8089 or the Unix socket (kept, decided by
   Ben). #114 promised publicly that it stays; it is generated from the same
   annotations as the MCP tools, so it costs almost nothing; and fun-doc, the
   integration suite, the deploy/release regression tier and its evidence gate,
   `tools/` scripts and the Docker healthcheck all depend on it.
 - New tools or changed tool behaviour. This moves where MCP is spoken, nothing
-  else.
+  else. (The debugger port below is separate work for that reason.)
 - Lower latency as a requirement.
 
 ## Anti-goals (would make this a failure even if it works)
 
 - A native server that silently behaves differently from the bridge: a missing
-  guard, a dropped resource notification, a different error shape. The corpus
-  diff is the gate precisely because a reimplementation breaks what nobody
-  wrote down.
+  guard, a dropped notification, a different error shape.
+- A session that breaks where the bridge's would not (Ghidra restart, tool
+  window closed, server restarted).
 - A new dependency stack inside Ghidra's JVM that clashes with what Ghidra
-  ships (see Constraints).
-- A launcher that needs its own install step, or its own JRE.
+  ships.
+- A launcher that needs its own install step, its own JRE, or a client config
+  that breaks on every Ghidra upgrade.
 - Weaker security than the bridge on any transport.
+- A client silently writing to a different Ghidra than it meant to.
 
-## Constraints
+## Constraints (verified against the code)
 
-- Java 25, Ghidra 12.2. Both servers share one HTTP stack today:
-  `McpHttpServer` (JDK `com.sun.net.httpserver` on TCP 8089 with fallback
-  through the next ports, plus a Unix socket `ghidra-<pid>.sock`). The native
-  endpoint must live there so GUI and headless get it from one code path.
-- Ghidra bundles Gson and slf4j 1.7.25, and no Jackson. The extension's own
-  `lib/` must not drag in libraries that collide with those.
-- The official Java MCP SDK (2.2.1, 2026-12-10) does not fit:
-  - its HTTP transports need a Jakarta Servlet container (Jetty); it has no
-    `com.sun.net.httpserver` transport (SDK issue #1386);
-  - it requires Jackson and slf4j 2.x;
-  - its stable server stops at protocol 2025-11-25, and 2026-07-28 is in a
-    separate server whose API may change until 3.0;
-  - it has no `tools/list` pagination and no cancellation handling, both of
-    which the bridge has today.
-- The conformance harness already expects this endpoint: `mcp_client.py` has a
-  stub `StreamableHttpTransport` and the README names the Java-native `/mcp`
-  endpoint as the planned second target. Its client only speaks protocol
-  `2024-11-05`, in full (non-lazy) mode, while the bridge also serves the
-  2026-07-28 per-request protocol (`protocol_safety.py`, `server.py`).
+- Java 25, Ghidra 12.2. Both servers share one HTTP stack, `McpHttpServer`:
+  JDK `com.sun.net.httpserver` on TCP (8089, falling back through the next
+  ports) plus a Unix socket `ghidra-<pid>.sock` served by the project's own
+  `UdsHttpServer`.
+- **The Unix socket cannot stream today.** `UdsHttpExchange` buffers the whole
+  response in a `ByteArrayOutputStream`, writes it in `close()` with a fixed
+  `Content-Length` and `Connection: close`; `UdsHttpServer` serves one request
+  per connection, with no chunked encoding, keep-alive or flush.
+- **The GUI server has 3 worker threads** (`ServerManager.GUI_WORKERS = 3`),
+  one pool shared by both transports, and tool bodies run on them.
+- **The server is replaced, not just restarted, more often than it looks:**
+  closing the tool window that owns it (`ServerManager` re-binds to another
+  window), Tools > GhidraMCP > Stop/Restart, and a Ghidra restart all stop one
+  `McpHttpServer` and start a new one, possibly on a different port.
+- Ghidra bundles Gson 2.13.2 and slf4j 1.7.25, and no Jackson. Ghidra does not
+  bundle a JDK.
+- The official Java MCP SDK (2.2.1) does not fit: its HTTP transports need a
+  Jakarta Servlet container; it needs Jackson and slf4j 2.x; its stable server
+  stops at protocol 2025-11-25; it has no `tools/list` pagination or
+  cancellation handling. (From the SDK's docs and issue tracker, 2026-12-17.)
+- The bridge serves two protocol eras: the session-based 2025-11-25 family and
+  the **sessionless** 2026-07-28 per-request protocol (`server/discover`,
+  `subscriptions/listen`, `resultType`; see `protocol_safety.py`,
+  `server.py`, `subscriptions.py`). Much of the protocol handling is done by
+  the Python `mcp` SDK and does not appear in the bridge's own code.
+- The conformance client (`tests/conformance/mcp_client.py`) implements only
+  `tools/list` and `tools/call`, speaks only protocol 2024-11-05, and runs the
+  bridge with `--no-lazy`.
 
 ## Approaches considered
 
 1. **Native `/mcp` in `McpHttpServer` plus a small Java stdio launcher.**
-   *Chosen.* Real native MCP for GUI and headless; every client works; the
-   launcher runs on the JDK the user already has. Cost: the bridge's behaviour
-   is rebuilt in Java, which is large and is why the corpus gate exists.
-2. **Native `/mcp` only, no launcher.** Less to build, but only clients that
-   can reach a local HTTP server without an extra tool would work. Not
-   verified for Claude Desktop or Cursor, so it risks leaving those users
-   needing a helper again, which defeats the goal.
+   *Chosen by Ben.* Real native MCP for GUI and headless; every client works;
+   the launcher runs on Java the user already has. Cost: the bridge's
+   behaviour is rebuilt in Java, which is why the corpus gate exists.
+2. **Native `/mcp` only, no launcher.** Only clients that can reach a local
+   HTTP server without an extra tool would work; unverified for Claude Desktop
+   and Cursor.
 3. **Ship the Python bridge as standalone per-platform executables**
-   (PyInstaller or a bundled uv Python). Meets the goal with no rewrite, but it
-   is not native MCP, adds three platform builds to sign and release, and
-   unsigned PyInstaller executables are commonly flagged by Windows antivirus.
-   Kept as the fallback if approach 1 stalls.
+   (PyInstaller or a bundled uv Python). No rewrite, but not native MCP; three
+   platform builds to sign; unsigned PyInstaller executables are commonly
+   flagged by Windows antivirus. The fallback if approach 1 stalls: if the
+   preview has not passed the gate by the time 8.0 is otherwise ready, 8.0
+   ships without removing the bridge rather than with a half-finished native
+   server (my call).
 
 ## Design
 
 ### Shape
 
 ```text
-MCP client ──stdio──▶ ghidra-mcp-stdio.jar ──HTTP (UDS or TCP)──▶ /mcp ┐
-MCP client ──Streamable HTTP─────────────────────────────────────▶ /mcp ┤ McpHttpServer
-scripts, fun-doc ──plain HTTP────────────────────────────────▶ /<tool> ┘ (GUI or headless)
+MCP client ──stdio──▶ ghidra-mcp-stdio.jar ──HTTP (UDS, else TCP)──▶ /mcp ┐
+MCP client ──Streamable HTTP──────────────────────────────────────▶ /mcp ┤ McpHttpServer
+scripts, fun-doc ──plain HTTP─────────────────────────────────▶ /<tool> ┘ (GUI or headless)
 ```
+
+### Transport groundwork (first server PRs)
+
+- **Streaming on the Unix socket.** `UdsHttpServer` / `UdsHttpExchange` gain
+  chunked responses, flush and keep-alive, with their own tests. This lands
+  before `/mcp`: the launcher prefers the socket, and without streaming stdio
+  users would lose `tools/list_changed`, `resources/updated` and the progress
+  heartbeat that keeps a long call alive past a client's idle timer
+  (`registry.py`).
+- **`/mcp` gets its own executor** (virtual threads), separate from the
+  3-thread GUI pool, so open streams never starve plain routes, `ping` or
+  `notifications/cancelled`. Tool execution through `/mcp` is bounded by a
+  semaphore, default 4 like the bridge's `GHIDRA_MCP_MAX_CONCURRENT_REQUESTS`.
+  Long-lived streams are excluded from the activity and slow-request
+  accounting and are closed promptly on `stop()`.
+- `/mcp` is matched exactly on both transports (the Unix socket's prefix
+  matching must not route `/mcpX` to it).
 
 ### Server side: the `/mcp` endpoint (in Ghidra's JVM)
 
-- A new route on `McpHttpServer`, served on both TCP and the Unix socket and
-  behind the same auth guard as every other route.
 - MCP's JSON-RPC and the Streamable HTTP transport are **written by hand on the
-  existing HTTP server with Gson** rather than taken from the Java SDK (my
-  call, for the reasons under Constraints). The protocol surface the bridge
-  uses is small: `initialize`, `ping`, `tools/list` (paginated), `tools/call`,
-  `resources/*` including subscribe, `notifications/*`, cancellation and
-  progress.
-- Tools come from the same `AnnotationScanner` that already builds
-  `/mcp/schema`, so `/mcp` and the plain routes cannot drift apart. A
-  `tools/call` dispatches in-process to the same handler the plain route uses;
-  no HTTP round trip.
-- Everything the bridge does today on the server's behalf moves here. The
-  bridge module that does it today is the specification, and its unit tests
-  are the first source of Java test cases:
+  existing HTTP server with Gson**, not taken from the Java SDK (my call, see
+  Constraints).
+- The protocol surface is listed per version and tested against the MCP
+  specification as well as through the corpus:
+  - 2025-11-25 family: `initialize`, `notifications/initialized`, `ping`,
+    `tools/list` (paginated), `tools/call`, `resources/list`,
+    `resources/templates/list`, `resources/read`, `resources/subscribe` /
+    `unsubscribe`, `notifications/tools/list_changed`,
+    `notifications/resources/updated`, `notifications/cancelled`,
+    `notifications/progress`; GET stream for server-sent messages; session id
+    header; `MCP-Protocol-Version` header.
+  - 2026-07-28: the per-request protocol as the bridge serves it today,
+    including `server/discover`, `subscriptions/listen` and `resultType`.
+  - Every version the bridge negotiates today is accepted, so no client
+    regresses. The builder confirms the exact list from the bridge and the
+    Python SDK it pins.
+- Tools come from the same `AnnotationScanner` that builds `/mcp/schema`. A
+  `tools/call` dispatches in-process to the same handler the plain route uses.
+  Hand-registered routes are not reachable that way today: `/open_project` is a
+  raw `HttpExchange` handler, and `/check_connection`, `/mcp/health` and
+  `/mcp/schema` are advertised as tools through `ManualToolDescriptors`. The
+  builder converts `/open_project` to an `@McpTool` (or adds an in-memory
+  exchange adapter) and keeps the identity routes callable as tools, as they
+  are through the bridge.
+- In-process calls get the **per-endpoint timeouts** the bridge applies today
+  (`dispatch.py`), so a hung decompile returns an error instead of hanging the
+  call forever.
+- **Sessions live outside `McpHttpServer`** (in `ServerManager` or another
+  JVM-wide holder), so closing a tool window or Stop/Restart does not lose
+  them. A Ghidra restart still does; the launcher covers that (below), and URL
+  clients re-initialize on a 404 as the MCP specification requires.
+- `serverInfo` carries the instance's pid, project and server kind.
+- **Project check:** `/mcp?project=<name>` is checked against the instance's
+  project at initialize (and on every request in the sessionless protocol) and
+  fails closed on a mismatch — the check the bridge's `connect.py` does today.
+  This is what stops a URL client from writing to whichever Ghidra holds 8089
+  after a restart.
 
-  | Behaviour | Bridge module today |
-  | --- | --- |
-  | Lazy tool groups, `list_tool_groups` / `load_tool_group` / `unload_tool_group`, `tools/list_changed` | `registry.py`, `static_tools.py` |
-  | Facade mode | `facade.py` |
-  | `check_tools`, `search_tools` | `static_tools.py` |
-  | Argument validation and coercion | `validation.py`, `schema.py` |
-  | Result rendering, `isError`, structured content | `render.py`, `dispatch.py` |
-  | Resources, subscriptions, change polling and invalidation after writes | `resources.py`, `subscriptions.py`, `change_poller.py`, `invalidation.py` |
-  | 8 MiB response cap, concurrency limit, cancellation, progress | `transport.py`, `dispatch.py` |
-  | Bearer token, DNS-rebinding/Origin check, session guard, `--json-response` / `--stateless-http`, tools page size | `cli.py` |
-  | `import_file` | `static_tools.py` |
+### What moves from the bridge
+
+The bridge module is the specification and its unit tests are the first source
+of Java test cases. Before implementation the builder walks **every** module
+and its tests and completes this table; the rows below are known, not
+exhaustive.
+
+| Behaviour | Bridge module today | Native home |
+| --- | --- | --- |
+| Lazy tool groups, `list_tool_groups` / `load_tool_group` / `unload_tool_group`, `tools/list_changed` | `registry.py`, `static_tools.py` | server (per session) |
+| Expose modes: full, facade, hybrid | `facade.py`, `cli.py` | server (per session) |
+| `check_tools`, `search_tools` | `static_tools.py` | server |
+| Argument validation and coercion, incl. `batch_set_comments` | `validation.py`, `schema.py`, `dispatch.py` | server |
+| Result rendering, `isError`, structured content | `render.py`, `dispatch.py` | server |
+| Resources, subscriptions, change polling, invalidation after writes | `resources.py`, `subscriptions.py`, `change_poller.py`, `invalidation.py` | server |
+| 8 MiB response cap, concurrency limit, per-endpoint timeouts, cancellation, progress | `transport.py`, `dispatch.py` | server |
+| Capability negotiation, both protocol eras | `server.py`, `state.py`, `protocol_safety.py` | server |
+| Bearer token, Origin check, session guard, JSON-response / stateless options, page size | `cli.py` | server |
+| Project verification, fail closed | `connect.py` | server (`?project=`) and launcher |
+| `import_file` | `static_tools.py` | server |
+| Instance discovery and pinning, `list_instances`, `connect_instance` | `discovery.py`, `static_tools.py` | launcher |
+| Debugger proxies | `debugger.py` | see Debugger tools |
 
 ### Per-session settings (my call)
 
-The bridge takes its modes as process flags, so each client chooses for
-itself: `--expose full|facade`, `--lazy`/`--no-lazy` and `--default-groups`,
-`--tools-page-size`, `--json-response`, `--stateless-http`, `--project`. One
-Ghidra JVM now serves every client, so these become **per-session choices made
-at connect time**, with server-wide defaults from the environment (and later
-from the #636 settings stack). A direct Streamable HTTP client chooses them as
-query parameters on its `/mcp` URL; the launcher takes the same names as
-command-line flags and forwards them. Two clients can keep running in
-different modes, as they can today.
+The bridge takes its modes as process flags (`--expose full|facade|hybrid`,
+`--lazy`/`--no-lazy`, `--default-groups`, `--tools-page-size`,
+`--json-response`, `--stateless-http`, `--project`), so each client chooses for
+itself. One Ghidra JVM now serves every client, so:
 
-Facade mode's `ghidra_status` and `ghidra_connect` wrap `list_instances` and
-`connect_instance`, which the launcher owns (below). In facade mode the
-launcher answers those two facade tools itself as well, so facade spans the
-two processes exactly where instance selection does and nowhere else.
+- For **session-based** protocol versions they are per-session choices made at
+  initialize, with server-wide defaults from the environment (later from the
+  #636 settings stack). A URL client sets them as query parameters on its
+  `/mcp` URL; the launcher takes the same names as flags and forwards them.
+- For the **sessionless** 2026-07-28 protocol there is no session to hold
+  them, so the per-client state (loaded groups, expose mode) lives in the
+  launcher, which presents the right tool list to its client; URL clients on
+  that protocol get the server defaults.
+- **Security settings are never URL parameters.** Nothing in the URL can turn
+  sessions or guards off; `stateless`/`json-response` are server-side settings
+  only.
+- In facade mode the launcher answers `ghidra_status` and `ghidra_connect`
+  itself, since it owns instance selection; facade spans the two processes
+  exactly there and nowhere else.
 
 ### Client side: `ghidra-mcp-stdio.jar` (the launcher)
 
-- A small, dependency-free Java program shipped inside the extension zip and
-  run with Ghidra's own JDK. Configuring a client is one `java -jar <path>`
-  entry; the docs give the exact path per platform.
+- A small, dependency-free Java program shipped in the extension zip,
+  **compiled for Java 17** so an older `java` still runs it.
+- **Tools > GhidraMCP > Copy MCP client config** writes a ready-made client
+  entry to the clipboard with absolute paths: Ghidra's running `java.home` and
+  the launcher jar. Ghidra copies the jar on start to a location that does not
+  change with the Ghidra version (under the user's Ghidra settings
+  directory, not the versioned extension folder), so a Ghidra upgrade does not
+  break client configs. The menu item also shows the `/mcp` URL for URL
+  clients.
 - It owns only what cannot live in Ghidra:
   - stdio framing to and from the client;
-  - instance discovery and selection — the same rules as the bridge's
-    `discovery.py` (scan the socket directories for `ghidra-<pid>.sock`, then
-    the TCP range from 8089), including the pin rule that `GHIDRA_MCP_URL`
-    outranks a local socket (`url_is_pinned`);
-  - `list_instances` and `connect_instance`, which it answers itself and
-    splices into the server's `tools/list`;
+  - instance discovery with the bridge's rules (`discovery.py`): scan the
+    socket directories for `ghidra-<pid>.sock`, then the TCP range from 8089.
+    **A local socket wins over `GHIDRA_MCP_URL`** unless
+    `GHIDRA_MCP_PIN_URL=1`, which makes `GHIDRA_MCP_URL` the only target
+    (`url_is_pinned`);
+  - `list_instances` and `connect_instance`, answered locally and spliced into
+    the server's `tools/list`;
+  - the project check from `connect.py`, fail closed;
   - relaying everything else to `/mcp` unchanged, including server-sent
-    notifications.
+    messages; per-client state for the sessionless protocol (above).
+- Prefers the Unix socket; falls back to TCP. Both stream (see groundwork).
+- **Reconnect is one code path:** an instance switch, a 404 for an unknown
+  session, or a dropped connection all do the same thing — initialize on the
+  (new) server with the same settings, replay loaded groups and resource
+  subscriptions, send the client `tools/list_changed`. A Ghidra restart is
+  therefore invisible to a stdio client, as it is with the bridge today.
 - It holds no tool logic, so a new server tool never needs a launcher release.
-- Switching instance mid-session (my call): it initializes a session on the
-  new server with the same settings, replays the loaded tool groups and the
-  resource subscriptions, and sends the client `tools/list_changed`. That is
-  the only session state it keeps; nothing breaks for the user on a switch.
 
-### Debugger tools (decided by Ben)
+### Security of `/mcp`
 
-The 22 bridge proxies (`debugger.py`, forwarding to `GHIDRA_DEBUGGER_URL`) are
-not migrated wholesale. Instead:
+- Same auth guard as every route, plus: require `Content-Type:
+  application/json` on POST and a matching `Accept`; an **exact** Origin
+  allow-list (not "any loopback origin"); proper answers to CORS preflight,
+  including when a token is set, so browser clients such as MCP Inspector
+  keep working.
+- The bridge's own inbound token (`GHIDRA_MCP_INBOUND_TOKEN`) goes away with
+  the bridge; Ghidra's `GHIDRA_MCP_AUTH_TOKEN` is the one token. The docs show
+  how to set it for a GUI started from a shortcut.
+- The bridge's security tests (`tests/unit/test_bridge_cli.py`) are ported to
+  Java.
 
-- The generic capabilities `DebuggerService` (Ghidra's own debugger via
-  TraceRmi) lacks are ported into it: **attach/detach**, **non-stopping
-  tracing** (the `trace_function` / `trace_stop` / `trace_log` / `trace_list`
-  family) and **watchpoints** (`watch_memory` / `watch_stop` / `watch_log`).
-- The proxies whose names clash with a `DebuggerService` tool are retired, so
-  there is one debugger backend: `status`, `modules`, `set_breakpoint`,
-  `remove_breakpoint`, `list_breakpoints`, `registers`, `read_memory`,
-  `stack_trace`.
-- The rest (`continue`, `step_into`, `step_over`, `resolve_ordinal`,
-  `read_args`) are dropped with the bridge (my call, from "port only the
-  generic gaps"): `continue` and the steps duplicate `DebuggerService`'s
-  `resume` and `step` under other names, and `resolve_ordinal` / `read_args`
-  are served by the debugger server in `d2-game-exe` itself.
-- `DebuggerService` is GUI-only, so native debugger tools exist on the GUI
-  server only, as today.
-- The corpus's 18 `debugger_*` cases are rewritten against the native tools
-  where a native tool exists; the remainder are an accepted, listed
-  difference.
+### Debugger tools (decided by Ben; separate work, not on the gate)
+
+- Port the generic capabilities `DebuggerService` lacks: attach/detach,
+  non-stopping tracing, watchpoints. These are new tools, so this is its own
+  work stream and does not block the bridge removal.
+- Retire the bridge proxies whose names clash with `DebuggerService`
+  (`status`, `modules`, `set_breakpoint`, `remove_breakpoint`,
+  `list_breakpoints`, `registers`, `read_memory`, `stack_trace`); the rest
+  (`continue`, `step_into`, `step_over`, `resolve_ordinal`, `read_args`) go
+  with the bridge (my call).
+- Consequence to state in the 8.0 notes: if the port has not landed by 8.0,
+  attach, tracing and watchpoints are unavailable through MCP until it does.
+- `DebuggerService` is GUI-only. Ghidra's own Windows debugger agent (dbgeng)
+  is Python, so debugger users still need Python for that agent, whatever MCP
+  does.
+- The corpus's 18 `debugger_*` cases are rewritten against native tools where
+  one exists; the rest are a listed, accepted difference.
 
 ### The Python bridge
 
-- **Frozen while the native server is built** (decided by Ben): bug fixes
-  only, so nothing is built twice and the corpus compares against a fixed
-  reference.
-- **Removed in 8.0** (decided by Ben) by the last PR of this work, after the
-  gate passes. That PR deletes `python/bridge_mcp_ghidra/`, its unit tests, the
-  wheel and console script and their release/CI steps, and moves what depended
-  on the bridge to `/mcp` or the launcher: `tools/bridge_via_tunnel.py` (native
-  MCP over HTTP goes through a tunnel as-is), the Docker compose's bridge
-  sidecar, the setup guide, README and `CLAUDE.md`.
-- 8.0's release notes name the removal as a breaking change, with the
-  launcher configuration that replaces each bridge setup.
-- Docs and the setup guide lead with the launcher; the bridge moves to a
-  "Python bridge (alternative)" section.
+- **Frozen** from the start of this work (decided by Ben): bug fixes only.
+- **7.x preview:** native `/mcp` and the launcher ship beside the bridge,
+  marked preview. Docs lead with the bridge; the launcher is opt-in.
+- **8.0:** once the gate passes, the last PR deletes `python/bridge_mcp_ghidra/`,
+  its unit tests, the wheel and console script and their CI/release steps, and
+  moves what depended on it: `tools/bridge_via_tunnel.py` (a port forward plus
+  the `/mcp` URL), the Docker compose's bridge sidecar, the setup guide,
+  README and `CLAUDE.md`. The 8.0 notes name the removal as a breaking change
+  with the launcher configuration that replaces each bridge setup.
 
 ### Verification
 
-- Unit tests in Java for the protocol layer and for each behaviour in the
-  table, ported from the bridge's tests where they exist.
-- `StreamableHttpTransport` in `tests/conformance/mcp_client.py` gets
-  implemented, and a stdio transport that launches the jar is added.
-- The corpus is **extended** as part of this work (decided by Ben) to cover
-  what it cannot see today: lazy groups and `tools/list_changed`, facade mode,
-  `tools/list` pagination, resources, subscriptions and invalidation after
-  writes, cancellation and progress, the 8 MiB cap, the session guard, and the
-  2026-07-28 protocol. Each new case must pass against the (frozen) bridge
-  first, so it records today's behaviour rather than the new code's.
-- The gate: the full corpus (`read`, `write`, snapshots) run against the
-  bridge, against native `/mcp` over HTTP, and against the launcher over stdio.
-  The three must match, or each difference is reviewed and accepted in the
-  corpus.
-- Live check on both servers, and with at least Claude Code and Claude Desktop
-  configured through the launcher only, on a machine with no Python on PATH.
+- **First PR: the conformance client is rewritten** before any native code.
+  It gains notifications, resources and subscriptions, cancellation and
+  progress, pagination, sessions, and both protocol eras, and the corpus is
+  extended (decided by Ben) to cover lazy groups and `tools/list_changed`,
+  facade and hybrid modes, pagination, resources and invalidation after writes,
+  cancellation and progress, the 8 MiB cap, the session guard, the project
+  check, and the 2026-07-28 protocol. Every new case passes against the frozen
+  bridge first, so it records today's behaviour, not the new code's.
+- Java unit tests for the protocol layer, transport groundwork and each
+  behaviour in the table, ported from the bridge's tests where they exist.
+- The gate: the full corpus against the bridge, native `/mcp` over HTTP, and
+  the launcher over stdio (Unix socket and TCP). All must match, or each
+  difference is reviewed and accepted in the corpus.
+- Restart checks: close the owning tool window, Stop/Restart the server, and
+  restart Ghidra mid-session; a stdio client continues with its groups
+  loaded, a URL client re-initializes.
+- Live check on both servers, with Claude Code and Claude Desktop configured
+  through "Copy MCP client config" only, on a machine with **no Python and no
+  suitable `java` on PATH**.
+
+### PR order
+
+1. Conformance client rewrite and corpus extension (passes against the bridge).
+2. Unix socket streaming; `/mcp` executor and stream accounting.
+3. `/mcp` protocol layer, session store, security rules, project check.
+4. Behaviour parity, table row by row.
+5. Launcher and "Copy MCP client config". → **7.x preview release.**
+6. Bridge removal and doc moves. → **8.0.**
+
+The debugger port runs separately and lands whenever it is ready.
 
 ## Left to the builder
 
 - How the launcher speaks HTTP over the Unix socket (the JDK's HTTP client does
-  not support UDS; a minimal HTTP/1.1 client over `SocketChannel` is the
-  expected route) and how it falls back to TCP.
-- Package layout for the protocol layer, and whether the launcher is a
-  separate Gradle/Maven module or a second jar from the same build.
+  not support UDS; a minimal HTTP/1.1 client over `SocketChannel`).
+- Package layout, and whether the launcher is a separate module or a second
+  jar from the same build.
 - How cancellation reaches a running tool body (most service methods are not
-  interruptible; at minimum the response must be dropped and the slot freed,
-  as the bridge does).
-- Which protocol versions to negotiate: every version the bridge accepts
-  today, including 2026-07-28, so no client regresses.
-- Splitting the work into PRs; the corpus gate applies to the last one.
+  interruptible; at minimum the response is dropped and the slot freed, as the
+  bridge does).
+- The exact copy location for the launcher jar, within the rule above.
+- Splitting step 4 into reviewable PRs.
