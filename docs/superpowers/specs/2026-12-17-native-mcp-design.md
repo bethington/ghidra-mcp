@@ -312,7 +312,7 @@ discovery, connection selection, reconnect and the never-replay rules.
 | Behaviour | Bridge today | Home |
 | --- | --- | --- |
 | Tool name: path without the leading slash, lower-cased, runs outside `[a-zA-Z0-9_-]` become `_`, at most 64 characters. `/debugger/status` is `debugger_status` | `validation.py`, `schema.py` | server |
-| A name already taken gets `_2`, `_3`. With the debugger proxies on, Ghidra's own `/debugger/status` is listed as `debugger_status_2` | `validation.py` | decide |
+| A name already taken gets `_2`, `_3`. With the debugger proxies on, Ghidra's own `/debugger/status` is listed as `debugger_status_2` | `validation.py` | see Drop list |
 | Type map: `string`, `json`, `address` are strings; `integer`, `boolean`, `number`, `object`, `array`, `any`; unknown is string | `schema.py` | server |
 | A parameter is required only if the schema says so and it has no default and no aliases; optional parameters are nullable with default null | `registry.py` | server |
 | `@Param` descriptions reach the input schema | `registry.py` | server |
@@ -328,7 +328,7 @@ discovery, connection selection, reconnect and the never-replay rules.
 
 | Behaviour | Bridge today | Home |
 | --- | --- | --- |
-| An argument the schema does not name is dropped silently (untested) | SDK (`extra=ignore`) | decide |
+| An argument the schema does not name is dropped silently (untested) | SDK (`extra=ignore`) | see Drop list |
 | A required parameter that has aliases is enforced in the handler: "Missing required parameter(s): …" | `registry.py` | server |
 | Address arguments: `0xHEX` is lower-cased, `space:0xHEX` loses the `0x`, nothing else is touched and `0x` is never added (a function named `add` must not become `0xadd`) | `validation.py` `sanitize_address` | server |
 | Null and empty-string arguments are removed before dispatch, unless the parameter declares `allow_empty` | `registry.py` | server |
@@ -368,10 +368,10 @@ discovery, connection selection, reconnect and the never-replay rules.
 | `ghidra_search`: as `search_tools` but splits on `_` and `-`, default 10, maximum 50, optional category filter, no status fields | `facade.py` | server |
 | `ghidra_describe`: schema, required parameters, an example, and the HTTP endpoint and method | `facade.py` | server |
 | `ghidra_call`: rejects unknown and missing parameters, then runs the same path as a listed tool | `facade.py` | server |
-| Name resolution in `ghidra_call`: exact, case-insensitive, a 20-entry alias map, sanitised, closest match, then first substring match; the resolved tool is executed (untested) | `facade.py` | decide |
-| `ghidra_call` dispatches `import_file`, any `debugger_*` and any `oracle_*` name before looking at the catalog | `facade.py` | decide |
+| Name resolution in `ghidra_call`: exact, case-insensitive, a 20-entry alias map, sanitised, closest match, then first substring match; the resolved tool is executed (untested) | `facade.py` | see Drop list |
+| `ghidra_call` dispatches `import_file`, any `debugger_*` and any `oracle_*` name before looking at the catalog | `facade.py` | see Drop list |
 | Facade `import_file` refuses `dry_run=true` so a preview can never become a real import | `facade.py` | server |
-| The five facade tools carry no read-only or destructive annotations (untested) | `facade.py` | decide |
+| The five facade tools carry no read-only or destructive annotations (untested) | `facade.py` | see Drop list |
 
 #### Limits, timeouts, concurrency, progress
 
@@ -404,14 +404,14 @@ discovery, connection selection, reconnect and the never-replay rules.
 | Behaviour | Bridge today | Home |
 | --- | --- | --- |
 | `resources/updated` goes to every handshake-era client that has **read or subscribed to** that exact URI; a URI nobody knows produces nothing | `subscriptions.py`, `state.py` | server |
-| `resources/subscribe` accepts any string; refused when stateless and for a 2026-07-28 session. `unsubscribe` keeps read interest, so updates continue | `subscriptions.py` | decide |
+| `resources/subscribe` accepts any string; refused when stateless and for a 2026-07-28 session. `unsubscribe` keeps read interest, so updates continue | `subscriptions.py` | see Drop list |
 | A notification caused by a call rides that call's own response stream, ahead of the result; other clients get it on their standalone stream | `subscriptions.py` | server |
 | A failed send removes that client's whole interest entry (untested) | `subscriptions.py` | server |
 | 2026-07-28: `subscriptions/listen` streams, their filtering and their lifetime are entirely the SDK's; the bridge only publishes three event types to a bus | SDK, `state.py` | server, written from scratch |
 | Write invalidation by tier, for 119 write endpoints: none (28), the one function (18), the function and up to 64 callers (14), users of a type (19, in the background), everything known for the program (40) | `invalidation.py` | server |
 | Renames also invalidate the by-name URIs and send `list_changed`; open, close, switch and import invalidate `ghidra://programs`; tree writes refresh the tree URI | `invalidation.py` | server |
 | The set is cut to URIs some client knows; over 64 it collapses to one `list_changed` | `invalidation.py` | server |
-| The program is the call's `program` argument as typed, never the resolved program | `invalidation.py` | decide |
+| The program is the call's `program` argument as typed, never the resolved program | `invalidation.py` | see Drop list |
 | A test fails if any write-annotated `@McpTool` has no tier | `tests/unit/test_invalidation_tiers.py` | server, as an annotation attribute |
 | A failed write invalidates nothing; invalidation can never fail a write | `invalidation.py` | server |
 | Out-of-band edits are found by polling each known program's change token every 1.5 s, 10 s after four quiet cycles; a changed token invalidates everything known for the program. Mostly untested | `change_poller.py` | server, replaced by a listener |
@@ -421,7 +421,7 @@ discovery, connection selection, reconnect and the never-replay rules.
 
 | Behaviour | Bridge today | Home |
 | --- | --- | --- |
-| Three transports: stdio, Streamable HTTP at `/mcp`, and the deprecated SSE pair `/sse` + `/messages/` | `cli.py`, SDK | launcher, server, decide |
+| Three transports: stdio, Streamable HTTP at `/mcp`, and the deprecated SSE pair `/sse` + `/messages/` | `cli.py`, SDK | launcher, server; SSE: see Drop list |
 | Stateful Streamable HTTP: a request with no `mcp-session-id` is refused with 400 unless it is a single `initialize`; the sniff stops at 256 KiB | `cli.py` `TransportEdgeGuard` | server |
 | A handshake the transport rejects leaves no session behind | `cli.py` | server |
 | A bare `OPTIONS` gets 204 with an `Allow` header and creates no session | `cli.py` | server |
@@ -431,7 +431,7 @@ discovery, connection selection, reconnect and the never-replay rules.
 | `--stateless-http`: no session id, no subscriptions, session guard off | `cli.py`, SDK | server |
 | Host and Origin checks on a loopback bind: loopback names with a port, `http` origins only; 421 and 403 | SDK | server |
 | Host and Origin checks on any other bind: a list built from the bind host or the machine's names plus `GHIDRA_MCP_ALLOWED_HOSTS`, with and without a port, `http` and `https`; CORS is derived from the same list | `cli.py` | server |
-| `GHIDRA_MCP_DISABLE_REBIND_PROTECTION=1` turns the check off for a wildcard bind | `cli.py` | decide |
+| `GHIDRA_MCP_DISABLE_REBIND_PROTECTION=1` turns the check off for a wildcard bind | `cli.py` | see Drop list |
 | `GHIDRA_MCP_INBOUND_TOKEN`: bearer token on every non-OPTIONS request, constant-time compare, 401 with a JSON-RPC body | `cli.py` | gone; `GHIDRA_MCP_AUTH_TOKEN` is the one token |
 | `GHIDRA_MCP_AUTH_TOKEN` on a non-loopback bind is also required inbound, 401 with a plain-text body | `cli.py` | server |
 | An exposed bind with no token starts anyway, with a warning | `cli.py` | server already refuses this |
@@ -882,9 +882,8 @@ written twice.
    see that section. What it leaves open: the tests were matched by name, so
    each "untested" row and each "as read" finding is confirmed by running the
    bridge when the conformance corpus is extended (PR 1), not before.
-3. **Write the drop list.** Every behaviour not ported is named and accepted
-   one by one, as the debugger cases already are. The sixteen items under
-   "Found in the inventory" and every "decide" row are its starting content.
+3. ~~Write the drop list.~~ **Done 2026-12-18**; see "Drop list". Rows
+   marked "my call" stand unless Ben changes them.
 4. **Confirm the Java launcher can open a Unix socket on Windows** (JDK 16+
    `UnixDomainSocketAddress`). If it can, the Python bridge's TCP detour and
    its pid-matching enrichment are gone; if not, they move to the launcher.
@@ -955,9 +954,71 @@ differs from the recommendation, the entry says so.
 - **`GHIDRA_MCP_ALLOWED_ORIGINS` defaults to empty.** A browser client such as
   MCP Inspector needs a token or an explicit entry.
 
-**Still open:** the other findings (1, 6, and 8 to 13) have the obvious
-answers given under "Found in the inventory" and are confirmed when the corpus
-is extended in step 1. The facade's findings wait on the preview.
+**The other findings** (1, 6, and 8 to 13) each have a row in the drop
+list, marked "my call". Those marked "as read" are confirmed when the corpus
+is extended in step 1.
+
+## Drop list
+
+Every way native `/mcp` and the launcher differ from the bridge on purpose.
+A difference found in step 4 that is not here is a bug until it is added
+here and accepted. "Ben" means decided by Ben on the date given; "my call"
+is the author's and stands unless Ben changes it. Finding numbers refer to
+"Found in the inventory".
+
+### Not in 7.4; decided after the preview
+
+The bridge still ships beside the preview, so anyone who needs these keeps
+using it until 8.0.
+
+| Behaviour | In 7.4 | What decides it | Accepted |
+| --- | --- | --- | --- |
+| `facade` and `hybrid` expose modes, and the five `ghidra_*` tools | Not served; an `expose` value other than `full` is refused with an error that says so | Ported before 8.0 if a preview user reports needing them; otherwise removed with the bridge | Ben, 2026-12-18 |
+| Facade findings: fuzzy execution in `ghidra_call` (3), its reach into the debugger proxies and `oracle_*` (4), no annotations on the facade tools (5) | Do not arise | Fixed, not ported, if the facade is ported: exact names only, no debugger shortcut, annotations present (my call) | Ben for the deferral |
+| The 2026-07-28 protocol (`server/discover`, `subscriptions/listen`, `resultType`), on stdio and HTTP | Not served; the server offers 2025-11-25 | Specified and added in a later release. How a client that speaks only this version falls back is not measured yet | Ben, 2026-12-18 |
+| A 2026-07-28 listener missing updates (8) | Does not arise | Designed out when that protocol is specified | follows from the row above |
+
+### Removed, with no native replacement
+
+| Behaviour in the bridge | Native | Who is affected | Accepted |
+| --- | --- | --- | --- |
+| The SSE transport (`--transport sse`, `/sse` and `/messages/`) | None; Streamable HTTP and stdio only | A client configured for SSE; Cline and Gemini CLI fall into it when the config omits the HTTP type | Ben, 2026-12-18 |
+| A non-loopback bind with no token, and `GHIDRA_MCP_DISABLE_REBIND_PROTECTION` | Refused at startup; a token is required, and `GHIDRA_MCP_ALLOWED_HOSTS` carries over | Anyone running the bridge open on a LAN or in a container without a token | Ben, 2026-12-18 |
+| `GHIDRA_MCP_INBOUND_TOKEN`, a second token for the bridge's own listener | None; `GHIDRA_MCP_AUTH_TOKEN` is the one token | Setups that gave the bridge and Ghidra different tokens | my call |
+| The bridge's own HTTP listener: `--transport streamable-http`, `--mcp-host`, `--mcp-port` (8000) | None; Ghidra serves `/mcp` on its own port, and the launcher speaks stdio only | Clients pointed at port 8000 | my call |
+| Entry points `bridge-mcp-ghidra` and `python -m bridge_mcp_ghidra`, and the `ghidra-mcp-bridge` wheel | Removed in 8.0; the notes map each to a launcher or URL configuration | Every existing client configuration | Ben (bridge removal) |
+| The eight debugger proxies whose names clash with `DebuggerService` | Ghidra's own tools of the same name | Users of an external debugger server | Ben |
+| The five other proxies named under "Debugger tools" (`continue`, `step_into`, `step_over`, `resolve_ordinal`, `read_args`), and `GHIDRA_DEBUGGER_URL` / `GHIDRA_DEBUGGER_TOOLS` | None | Same | my call |
+| Attach, detach, non-stopping tracing and watchpoints through MCP | None until the separate debugger port lands; possibly absent in 8.0 | Same | Ben |
+| A debugger proxy failure returned as plain text, not `isError` | Goes with the proxies; native debugger tools report errors as every tool does | Clients that parsed the text | my call |
+| The launcher deleting stale socket files during discovery (14) | The launcher deletes nothing; Ghidra removes its own stale sockets at startup | Nobody directly; a dead socket stays on disk until the next Ghidra start | Ben, 2026-12-18 |
+
+### Kept, but behaves differently
+
+| Behaviour in the bridge | Native | Who notices | Accepted |
+| --- | --- | --- | --- |
+| An argument the tool does not have is dropped silently (2) | The call fails, naming the argument and the valid ones; `@Param` aliases still pass | A client or prompt that sends extra or misspelt arguments | Ben, 2026-12-18 |
+| Reading a resource starts updates, and unsubscribing does not stop them (7) | Updates go only to subscribers and stop on unsubscribe | A client that relied on updates without subscribing | Ben, 2026-12-18 |
+| A clashing tool name gets `_2` (`debugger_status_2`) (15) | The plain name, with no alias; the 7.4 notes list the renamed tools | Client allow-lists naming the suffixed form | Ben, 2026-12-18 |
+| The concurrency cap is per bridge process, so per client (16) | Per session, plus a server-wide total | A client that opens several sessions, or many clients at once, can be refused sooner | Ben, 2026-12-18 |
+| Modes are process flags, one bridge per client | Per-session settings chosen at initialize: URL query parameters, or launcher flags that the launcher forwards | Anyone moving a bridge command line to a URL | my call |
+| `--json-response` and `--stateless-http` are client-side flags | Server-side settings only, never URL parameters | A URL client cannot turn sessions off for itself | my call |
+| Truthy spellings differ per environment variable | One rule for all | A value such as `on` that one variable ignored now counts | my call |
+| `import_file` never invalidates resources (6) | It does | Subscribers get an update they did not get before | my call |
+| Invalidation uses the `program` argument as typed (9) | It uses the resolved program, so a write to the current program invalidates, and a bare name and a full path are one resource | Subscribers get updates they were missing; URIs for one program stop differing | my call |
+| A save invalidates everything known for the program, one poll later (10) | Kept as it is, and pinned by a corpus case as deliberate | Nobody | my call |
+| GET results are returned as received and POST results stripped (12) | One rule: the text the service produced, unstripped. The corpus compares after trimming trailing whitespace | A byte-exact consumer of POST-backed tools | my call |
+| Startup matches a project exactly; `connect_instance` also takes a substring (13) | One rule in both places: exact, then a unique substring; an ambiguous name is an error listing the candidates | A startup that failed on a partial name now connects; an ambiguous `connect_instance` now errors | my call |
+| Poller notifications may be addressed to a finished request (11, as read) | Sent on the session's stream, never on a finished request | Nobody, if the reading is right; confirmed in step 1 | my call |
+| Errors that begin `HTTP <status>:`, and a GET retried once on a 5xx | No HTTP hop, so neither exists; a tool failure is a tool error with the service's message | Clients or prompts matching the old error text | my call |
+| The 8 MiB cap applied to the backend response | The same cap, applied to the MCP response | A result between the two measures may pass or fail differently | my call |
+
+### Not a difference, listed so nobody looks for it
+
+The rest of "Gone with the HTTP hop" (the schema fetch, the GET query and
+POST body split, one connection per request, the legacy row parser,
+import-time registration, the package's re-exports) has no behaviour a client
+can see. It disappears without an entry here.
 
 ## Left to the builder
 
