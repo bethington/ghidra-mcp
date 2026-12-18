@@ -957,7 +957,7 @@ scripts should use PyGhidra instead of the Ghidra Script Manager.
 
 **Solution:**
 
-1. Manual install location: `~/.config/ghidra/ghidra_12.2_PUBLIC/Extensions/GhidraMCP/lib/GhidraMCP.jar`
+1. Manual install location: `~/.config/ghidra/ghidra_12.2_PUBLIC/Extensions/GhidraMCP/lib/GhidraMCP-<version>.jar`
    (`%APPDATA%\ghidra\...` on Windows, `~/Library/ghidra/...` on macOS)
 2. Or use: **File > Install Extensions > Add** and select the ZIP file — see the
    [illustrated guide](docs/INSTALL_GUI.md)
@@ -1397,11 +1397,6 @@ python -m tools.setup --help
 ```text
 ghidra-mcp/
 ├── pyproject.toml           # uv project (ghidra-mcp-bridge wheel + dependency groups)
-├── python/bridge_mcp_ghidra/ # MCP server package (Python, 228 catalog entries)
-├── src/main/java/           # Ghidra plugin + headless server (Java)
-│   └── com/xebyte/
-│       ├── GhidraMCPPlugin.java         # GUI plugin (224 endpoints)
-│       ├── headless/                    # Headless server (209 endpoints)
 ├── python/bridge_mcp_ghidra/ # MCP server package (Python, 228 catalog entries)
 ├── src/main/java/           # Ghidra plugin + headless server (Java)
 │   └── com/xebyte/
