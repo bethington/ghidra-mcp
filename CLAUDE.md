@@ -1,6 +1,6 @@
 @AGENTS.md
 
-## Claude Code notes
+## Claude Code only
 
 - `/triage` presents each pending community item with `AskUserQuestion`; Ben's click on
   one option is the per-action approval for that exact text and action. The approval

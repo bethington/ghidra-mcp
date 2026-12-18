@@ -6,18 +6,18 @@ Moved from `CLAUDE.md` (Testing, Match change → tests, Commands, Catalog drift
 
 Four tiers by cost and prerequisites:
 
-1. **Unit** (`pytest tests/unit/`) — pure Python, no Ghidra, no side effects. Covers bridge utils, debugger-proxy gating, setup CLI, catalog/schema consistency. About 1,600 tests (1,575 passed and 8 skipped on Windows, 2026-12-18), under two minutes.
+1. **Unit** (`pytest tests/unit/`) — pure Python, no Ghidra, no side effects. Covers bridge utils, debugger-proxy gating, setup CLI, catalog/schema consistency. Under two minutes; green on 2026-12-18.
 2. **Offline** — Java scanner/parity + Python regression tests that don't hit Ghidra on 8089. Fast (<10s).
    Plus **`pytest tests/offline/`** (#112): a strict fake of the plugin's HTTP surface
    (`tests/offline/fake_ghidra.py`) that routes from `tests/endpoints.json`, validates
    parameters against the recorded `/mcp/schema`, and serves the conformance snapshots.
    It runs the real bridge end to end over a real socket, and
    `pytest tests/integration/test_readonly_endpoints.py -p tests.offline.replay_plugin`
-   runs the read-only integration file with **no Ghidra installed** (54 pass, 20 skip on 2026-12-18:
+   runs the read-only integration file with **no Ghidra installed** (green on 2026-12-18; the skips are
    documented gaps plus tests that need a program the recordings do not have). Read `tests/offline/README.md` before adding to it — the fake proves the bridge
    speaks the protocol and that shapes match the recordings; it proves nothing about what
    Ghidra does today, and a test that implies otherwise is worse than no test.
-3. **Real-Ghidra** (`src/test/java/com/xebyte/core/*GhidraTest.java`) — builds an actual `ProgramDB` via `GhidraTestPrograms.builder(...)`, never `new ProgramBuilder(..., this)`: `dispose()` only closes a program whose consumer is the builder, and each unclosed one kept ~5 MB in Ghidra's static `AutoAnalysisManager` map until the suite outgrew Gradle's 512 MB test heap (`TestProgramsAreBuiltHereTest` enforces it). Needs a Ghidra **installation** (`GHIDRA_INSTALL_DIR`) but no running server and no project. About two minutes under Gradle (198 tests in 29 classes, 2026-12-18).
+3. **Real-Ghidra** (`src/test/java/com/xebyte/core/*GhidraTest.java`) — builds an actual `ProgramDB` via `GhidraTestPrograms.builder(...)`, never `new ProgramBuilder(..., this)`: `dispose()` only closes a program whose consumer is the builder, and each unclosed one kept ~5 MB in Ghidra's static `AutoAnalysisManager` map until the suite outgrew Gradle's 512 MB test heap (`TestProgramsAreBuiltHereTest` enforces it). Needs a Ghidra **installation** (`GHIDRA_INSTALL_DIR`) but no running server and no project. About two minutes under Gradle; green on 2026-12-18.
 4. **Integration** (`pytest tests/` + `./gradlew test`, or `mvn test`) — requires live Ghidra on port 8089 with a binary open. Slow and stateful.
 
 ### Match change → tests
@@ -36,7 +36,7 @@ add up to are in [CODING_STANDARDS.md](../../CODING_STANDARDS.md).
 pytest tests/unit/ --no-cov
 ```
 
-**Offline Java (scanner, endpoints.json parity, service validation — 1,000 tests in 125 classes under Gradle, 2026-12-18):**
+**Offline Java (scanner, endpoints.json parity, service validation; green under Gradle on 2026-12-18):**
 
 ```text
 # Gradle (default) — Git Bash needs the forward-slash path
@@ -56,7 +56,7 @@ today" in [build-deploy.md](build-deploy.md) for why Gradle cannot arm it.
 ./gradlew test "-PGHIDRA_INSTALL_DIR=F:/ghidra_12.2_PUBLIC"
 ```
 
-**Real-Ghidra (a Ghidra INSTALL, not a running server — 198 tests in 29 classes, about two minutes):**
+**Real-Ghidra (a Ghidra INSTALL, not a running server; about two minutes):**
 
 ```text
 # Gradle (default) — build.gradle puts the whole installation on the classpath via fileTree

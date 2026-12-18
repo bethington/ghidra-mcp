@@ -10,7 +10,7 @@ Do not try to keep the full tool list in this file.
 - **Authoritative runtime schema**: `/mcp/schema` from the running server
 - **Usage patterns / operator guide**: `docs/prompts/TOOL_USAGE_GUIDE.md`
 
-Use this file for architecture, conventions, and implementation guidance; use the schema and endpoint catalog for the complete tool inventory.
+For architecture, conventions and implementation guidance, read `AGENTS.md` and `docs/ARCHITECTURE.md`; use the schema and endpoint catalog for the complete tool inventory.
 
 ## Adding New Endpoints
 

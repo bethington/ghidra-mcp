@@ -55,9 +55,10 @@ flowchart LR
   socket (`ghidra-<pid>.sock`) and TCP (port 8089 by default; the GUI falls back
   through the next 15 ports). It owns the identity routes `/mcp/schema`,
   `/mcp/instance_info`, `/mcp/health` and `/check_connection`, which are the
-  same on both servers apart from `server_kind`. Every route goes through bearer
-  auth when `GHIDRA_MCP_AUTH_TOKEN` is set; a non-loopback bind without a token is
-  refused.
+  same on both servers apart from `server_kind`. When `GHIDRA_MCP_AUTH_TOKEN` is
+  set, every route except `/mcp/health` and `/check_connection` (`AUTH_EXEMPT` in
+  `McpHttpServer.java`) goes through bearer auth; a non-loopback bind without a
+  token is refused.
 - **`GhidraMCPPlugin.java`** (GUI): builds the GUI service set and hands its
   scanner to `ServerManager`, the JVM-wide singleton that owns the GUI's
   `McpHttpServer` across every tool window. Menu: Tools > GhidraMCP > Start /

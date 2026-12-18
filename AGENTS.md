@@ -46,32 +46,35 @@ produces about 100 misleading "package does not exist" errors. Below, `G` is the
 install, e.g. `F:/ghidra_12.2_PUBLIC`.
 
     uv run --locked --group test pytest tests/unit/ --no-cov
-        # ran 2026-12-18: 1575 passed, 8 skipped, about 100 s (CI's Python job)
+        # ran 2026-12-18: green, about 100 s (CI's Python job)
     uv run --locked --group test pytest tests/offline/ --no-cov
-        # ran: 58 passed, 14 s (fake plugin + real bridge, no Ghidra)
+        # ran 2026-12-18: green (fake plugin + real bridge, no Ghidra)
     ./gradlew buildExtension "-PGHIDRA_INSTALL_DIR=$G"
-        # ran: BUILD SUCCESSFUL -> build/distributions/GhidraMCP-<version>.zip
+        # ran 2026-12-18: green -> build/distributions/GhidraMCP-<version>.zip
     ./gradlew test --tests 'com.xebyte.offline.*' "-PGHIDRA_INSTALL_DIR=$G"
-        # ran: 1000 tests in 125 classes, 0 failed, 80 s
+        # ran 2026-12-18: green, about 80 s
     ./gradlew test --tests 'com.xebyte.core.*GhidraTest' "-PGHIDRA_INSTALL_DIR=$G"
-        # ran: 198 tests in 29 classes, 0 failed, about 2 min (needs the install, not a server)
+        # ran 2026-12-18: green, about 2 min (needs the install, not a server)
     npx markdownlint-cli2@0.23.1 --config .markdownlint-cli2.jsonc "**/*.md"
-        # ran: 0 errors. CI gate ("Documentation Quality")
+        # ran 2026-12-18: green. CI gate ("Documentation Quality")
 
-Quick compile: `./gradlew compileJava "-PGHIDRA_INSTALL_DIR=$G"`. Not run here:
+Quick compile (not run; `buildExtension` covers it):
+`./gradlew compileJava "-PGHIDRA_INSTALL_DIR=$G"`.
 
-    ./gradlew test "-PGHIDRA_INSTALL_DIR=$G"     # whole Java suite; integration classes need live Ghidra
+    ./gradlew test "-PGHIDRA_INSTALL_DIR=$G"     # (not run: integration classes need live Ghidra)
     mvn -q test -Pcoverage-gate -Dtest='com.xebyte.offline.*Test,com.xebyte.core.*Test'
-                                                 # Maven only: CI's coverage ratchet
-    pytest tests/ -m readonly                    # live Ghidra on 8089 with a program open
-    python -m tools.setup preflight --ghidra-path <ghidra>
-    python -m tools.setup deploy --ghidra-path <ghidra>    # stops, installs, restarts Ghidra
+                                                 # (not run: Maven only; CI's coverage ratchet)
+    pytest tests/ -m readonly                    # (not run: live Ghidra on 8089, program open)
+    python -m tools.setup preflight --ghidra-path <ghidra>   # (not run: needs a Ghidra install)
+    python -m tools.setup deploy --ghidra-path <ghidra>      # (not run: restarts Ghidra)
 
-Deploy (not run): `./gradlew deploy "-PGHIDRA_INSTALL_DIR=$G"` stops Ghidra, installs the
-extension and patches its config, but runs no test tier; for `--test release`, build with
-Gradle, then run `python -m tools.setup deploy` with `TOOLS_SETUP_BACKEND` **unset**. Run the bridge: `uv run bridge-mcp-ghidra` (stdio; `--transport
-streamable-http` for HTTP clients). The server listens on `127.0.0.1:8089` and a Unix
-socket. Version bump: `python -m tools.setup bump-version --new X.Y.Z`. Full detail:
+Deploy (not run: changes the local Ghidra install): `./gradlew deploy
+"-PGHIDRA_INSTALL_DIR=$G"` stops Ghidra, installs the extension and patches its config,
+but runs no test tier; for `--test release`, build with Gradle, then run
+`python -m tools.setup deploy` with `TOOLS_SETUP_BACKEND` **unset**. Run the bridge
+(not run): `uv run bridge-mcp-ghidra` (stdio; `--transport streamable-http` for HTTP
+clients). The server listens on `127.0.0.1:8089` and a Unix socket. Version bump (not
+run): `python -m tools.setup bump-version --new X.Y.Z`. Full detail:
 `docs/agents/build-deploy.md`, `docs/agents/testing.md`, `docs/agents/releases.md`.
 
 ## Rules
@@ -143,4 +146,4 @@ socket. Version bump: `python -m tools.setup bump-version --new X.Y.Z`. Full det
 Status and roadmap: `projects/ghidra-mcp.md` in Ben's private atlas repo.
 
 When you finish meaningful work here, update that atlas page: Now, Done, Next, and its
-`Last reviewed` date.
+`Last reviewed` date. (For Ben's agents only; contributors can ignore this.)
