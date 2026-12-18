@@ -355,6 +355,62 @@ itself. One Ghidra JVM now serves every client, so:
   README and `CLAUDE.md`. The 8.0 notes name the removal as a breaking change
   with the launcher configuration that replaces each bridge setup.
 
+### Cleanup that ships with the removal (decided by Ben, 2026-12-18)
+
+"JVM-only" holds for end users, not the repository: `tools/` (9,548 lines:
+`tools.setup`, the release gate, the audits) and the Python test tiers stay as
+maintainer tooling and are not ported.
+
+**Removal work** (mechanical, all in the 8.0 removal):
+
+- Delete `python/bridge_mcp_ghidra/`, `docker/Dockerfile.bridge`, the
+  compose bridge sidecar and `tools/bridge_via_tunnel.py`; drop the wheel build
+  and the wheel install text from `release.yml`, `pre-release.yml` and
+  `ghidra-mcp-setup.ps1`.
+- Drop or port the 28 of 56 `tests/unit/` files that import the bridge.
+- Cut over the six `tools/` files that reach into it: `setup/spawn.py`
+  (spawn command list), `setup/version_bump.py` (stamps the bridge version),
+  `release_evidence.py` (fingerprints `python/bridge_mcp_ghidra`),
+  `gen_readme_api_reference.py` (imports the static tool names),
+  `mcp_http.py` (imports the bridge's key names), `setup/ghidra.py` (looks
+  for the wheel).
+- Retire the offline HTTP tier (`tests/offline/` fake server and replay
+  plugin, and its CI job): it exists to prove the bridge speaks the protocol.
+  The AST check of integration-test calls
+  (`tests/unit/test_integration_call_contract.py`) stays.
+
+**Cleanup enabled by it:**
+
+1. **Python is dev tooling only.** CI's 3.10–3.13 matrix and the Windows
+   Python job collapse to one version; `pyproject.toml` stops being a
+   published package (`ghidra-mcp-bridge`, console script, hatch wheel
+   targets) and becomes a dev-only project.
+2. **Docker.** The single-instance compose becomes one container. The
+   multi-instance compose, which deliberately has no MCP today (the bridge
+   must share one container's loopback, and a scaled service has none),
+   serves `/mcp` through its existing nginx, so scaled headless gets MCP for
+   the first time. nginx must pass SSE unbuffered and keep a session on one
+   backend (sticky routing on `Mcp-Session-Id`).
+3. **Configuration and groups in Java.** The bridge's environment variables
+   move into Ghidra through #636's settings stack (also 8.0), so no setting
+   has two homes. `CORE_GROUPS` moves next to the `category` annotation, and
+   `tools/audit_endpoint_categories.py` shrinks to match. Once native passes
+   the gate, the corpus snapshots are re-baselined against it and the
+   corpus's bridge transport is deleted.
+4. **`ghidra-mcp-setup.ps1` (1,331 lines).** Measure how much duplicates
+   `tools.setup` or served only the bridge (Python discovery, `uv sync`, the
+   wheel build), then retire it or cut it to what is unique. Its Pester tests
+   and doc references move with it.
+
+### Maven removal (decided by Ben; separate stream, not on the gate)
+
+8.0 also builds with Gradle only. This runs as its own PRs, independent of the
+bridge gate: Gradle forms for the three Maven-only items (the endpoint-catalog
+regenerator, which needs `-Dregenerate` forwarded to the test JVM; the JaCoCo
+coverage gate; the `headless` and `docker` profiles), CI and release
+workflows moved to Gradle, then `pom.xml`, `tools/setup/maven.py` and the
+`install-file` steps deleted, and `CLAUDE.md`'s two-backend sections rewritten.
+
 ### Verification
 
 - **First PR: the conformance client is rewritten** before any native code.
@@ -396,9 +452,10 @@ itself. One Ghidra JVM now serves every client, so:
 3. `/mcp` protocol layer, session store, security rules, project check.
 4. Behaviour parity, table row by row.
 5. Launcher and "Copy MCP client config". → **7.4 preview release.**
-6. Bridge removal and doc moves. → **8.0.**
+6. Bridge removal, the cleanup above, and doc moves. → **8.0.**
 
-The debugger port runs separately and lands whenever it is ready.
+The debugger port and the Maven removal run separately and land whenever they
+are ready.
 
 ## Left to the builder
 
