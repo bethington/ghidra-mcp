@@ -49,7 +49,7 @@ python -m tools.setup bump-version   --new 5.10.0
 python -m tools.setup verify-version
 ```
 
-See [`CLAUDE.md`](../CLAUDE.md) → **Build & Deploy** for the full
+See [`docs/agents/build-deploy.md`](../docs/agents/build-deploy.md) for the full
 workflow including the Gradle alternative.
 
 ## Adding a tool
