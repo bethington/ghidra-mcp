@@ -812,28 +812,63 @@ workflows moved to Gradle, then `pom.xml`, `tools/setup/maven.py` and the
 
 ### PR order
 
+Each step names what proves it is finished, so it can be reviewed and split.
+
 0. Close "Open before approval" (no product code).
-1. Conformance client rewrite and corpus extension (passes against the bridge).
+   *Done when* every item there is struck through or answered in this doc.
+1. Conformance client rewrite and corpus extension.
+   *Done when* every new case passes against the frozen bridge, and each
+   "untested" row and "as read" finding in the inventory is either pinned by
+   a case or struck from the doc as wrong.
 2. Unix socket streaming; `/mcp` executor and stream accounting; the waitable
    global lock.
+   *Done when* a streamed response and a server-pushed message arrive in real
+   time over the Unix socket and TCP on Windows and Linux, the lock tests in
+   Verification pass, and the plain routes' existing suites are unchanged.
 3. `/mcp` protocol layer, session store, security rules, project check.
-4. Behaviour parity, table row by row.
+   *Done when* the `/mcp` real-Ghidra classes in Verification pass in CI and
+   an unmodified `mcp` 2.x client completes `initialize`, `tools/list` and
+   `tools/call` in each protocol era this doc commits to.
+4. Behaviour parity, one PR per group of the inventory table.
+   *Done when*, for that group, its corpus cases match between the bridge and
+   native `/mcp` or each difference is on the drop list. The step is finished
+   when no group is left.
 5. Launcher and "Copy MCP client config". → **7.4 preview release.**
+   *Done when* the full corpus matches through the launcher on the Unix
+   socket and TCP, the restart checks pass, and the live check on a machine
+   with no Python passes.
 6. Bridge removal, the cleanup above, and doc moves. → **8.0.**
+   *Done when* the preview has been out one release cycle with its reports
+   triaged, and no file in the repository imports `bridge_mcp_ghidra`.
 
 The debugger port and the Maven removal run separately and land whenever they
 are ready.
 
+### How this is planned
+
+This doc covers four streams: the preview (steps 0 to 5), the removal and
+cleanup (step 6), the Maven removal and the debugger port. **Only steps 0 to 5
+are planned now.** The removal plan is written after preview feedback, since
+that feedback decides what the removal must replace; the other two streams
+are independent and get their own plans when someone picks them up.
+
 ## Open before approval
 
 Work that decides whether the plan and the 7.4 date are real. None of it is
-product code.
+product code. **The plan is not written until this section is closed:** each
+item below can change what the plan contains, so a plan written first is
+written twice.
 
-1. **Finish the spike** (see "What the evidence does not cover yet"): the
-   `mcp` 2.x client in both protocol eras; a streaming Unix-socket prototype
-   on Windows and Linux; Claude Code and Cursor pointed at the spike's URL;
-   and Claude Desktop tried with a `url` entry, so the launcher's reason for
-   existing is a measurement and not a report.
+1. **Finish the spike** (see "What the evidence does not cover yet"). Each
+   part is hours of work and each can change the architecture:
+   - **Claude Desktop with a `url` entry.** If it works, the launcher's main
+     reason goes and the roughly 1,950 lines mapped to it become optional.
+   - **A streaming Unix socket from Java, on Windows and Linux.** If it does
+     not work on Windows, the launcher's transport there is TCP only.
+   - **The `mcp` 2.x client in both protocol eras.** The spike ran 1.28.1 on
+     2025-11-25 only.
+   - **Claude Code and Cursor pointed at the spike's URL**, so the client
+     table is measured and not read from vendor docs.
 2. ~~Complete the "What moves from the bridge" table.~~ **Done 2026-12-18**;
    see that section. What it leaves open: the tests were matched by name, so
    each "untested" row and each "as read" finding is confirmed by running the
@@ -844,8 +879,28 @@ product code.
 4. **Confirm the Java launcher can open a Unix socket on Windows** (JDK 16+
    `UnixDomainSocketAddress`). If it can, the Python bridge's TCP detour and
    its pid-matching enrichment are gone; if not, they move to the launcher.
+   The Unix-socket part of item 1 answers this.
+5. **Specify the 2026-07-28 protocol over `/mcp`, or leave it out of 7.4.**
+   The bridge refuses it on stateful HTTP (finding 1), so "as the bridge
+   serves it today" describes stdio only and there is nothing to record and
+   match. Either this doc states the HTTP behaviour (which requests carry no
+   session, how `subscriptions/listen` streams are filtered and ended, what
+   the per-request query settings do), or the preview serves the handshake
+   versions only and 2026-07-28 follows.
+6. **Clean the branch.** Commit `2b1b51db` rewrote `ghidra-mcp-setup.ps1`,
+   `gradlew.bat` and `tools/launch-ghidra-scoped.ps1` with whitespace-only
+   changes (about 2,970 lines). Revert them before this branch becomes a PR.
 
-Decisions for Ben, raised by the second review and not yet made:
+Decisions for Ben, raised by the reviews and not yet made. The first four
+size step 4 and the launcher, so they come before the plan:
+
+- **A launcher that connects to one project and nothing else?** Most of the
+  launcher's size is choosing and switching between instances:
+  `list_instances`, `connect_instance`, the facade's `ghidra_connect`, and the
+  rules that keep a queued request on the instance it was admitted against. A
+  launcher that takes `--project` (or the single running instance) and stays
+  there needs none of that. The cost is losing mid-session instance
+  switching, which the bridge has today.
 
 - **Is anything dropped on purpose?** Candidates: the facade and hybrid expose
   modes, and the deprecated SSE transport. Each one dropped shrinks step 4;
