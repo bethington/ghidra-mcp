@@ -1,5 +1,5 @@
 {
-  "count": 223,
+  "count": 225,
   "tools": [
     {
       "category": "function",
@@ -4907,6 +4907,46 @@
       "read_only": true
     },
     {
+      "category": "function",
+      "category_description": "Decompile, rename, prototype, variables, batch rename, create/delete functions",
+      "description": "List the merge groups of a decompiled local variable: the separately-assignable parts the decompiler speculatively joined under one name, each with the instruction addresses that define and use it. Use it to decide whether a variable should be split and where, then pass a merge_group or one of its addresses to split_variable. A variable with a single merge group cannot be split. On programs with multiple address spaces, prefix addresses with the space name (mem:1000).",
+      "destructive": false,
+      "method": "GET",
+      "params": [
+        {
+          "aliases": [
+            "address",
+            "name",
+            "function_name",
+            "function"
+          ],
+          "description": "Function name or any address within the function that owns the variable.",
+          "name": "function_address",
+          "param_type": "function_ref",
+          "required": true,
+          "source": "query",
+          "type": "string"
+        },
+        {
+          "description": "Local variable named exactly as the decompiler shows it (get_functions fields=parameters,locals lists them).",
+          "name": "variable_name",
+          "required": true,
+          "source": "query",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/get_variable_instances",
+      "read_only": true
+    },
+    {
       "category": "xref",
       "category_description": "Cross-references, call graphs, incoming/outgoing calls, data refs",
       "description": "Get cross-references from an address. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.",
@@ -8181,6 +8221,70 @@
         }
       ],
       "path": "/set_variables",
+      "read_only": false
+    },
+    {
+      "category": "function",
+      "category_description": "Decompile, rename, prototype, variables, batch rename, create/delete functions",
+      "description": "Split one instance of a decompiled local out into its own variable, the decompiler's 'Split Out As New Variable'. Use it when the decompiler reused one name for unrelated values that share a register or stack slot. Identify the part to split by an instruction address that defines or uses it (instruction_address) and/or a merge_group from get_variable_instances. The new variable gets new_name and a locked type (an undefined type becomes the unsigned integer of the same size). Only variables with more than one merge group can be split; re-decompile afterwards, since other default names may be renumbered. On programs with multiple address spaces, prefix addresses with the space name (mem:1000).",
+      "destructive": false,
+      "method": "POST",
+      "params": [
+        {
+          "aliases": [
+            "address",
+            "name",
+            "function_name",
+            "function"
+          ],
+          "description": "Function name or any address within the function that owns the variable.",
+          "name": "function_address",
+          "param_type": "function_ref",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "description": "Local variable to split, named exactly as the decompiler shows it.",
+          "name": "variable_name",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "description": "Name for the split-out variable. Must not already be used in the function.",
+          "name": "new_name",
+          "required": true,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Address of an instruction that defines or uses the instance to split out. Required unless merge_group is given.",
+          "name": "instruction_address",
+          "param_type": "address",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "-1",
+          "description": "Merge group from get_variable_instances. Required when instruction_address alone is ambiguous, otherwise optional.",
+          "name": "merge_group",
+          "required": false,
+          "source": "body",
+          "type": "integer"
+        },
+        {
+          "default": "",
+          "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
+          "name": "program",
+          "required": false,
+          "source": "query",
+          "type": "string"
+        }
+      ],
+      "path": "/split_variable",
       "read_only": false
     },
     {

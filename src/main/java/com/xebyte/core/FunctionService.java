@@ -1788,6 +1788,291 @@ Map<String, Object> out = new LinkedHashMap<>();
         }
     }
 
+    /**
+     * The instances of a recovered variable grouped by the decompiler's merge group. A split can
+     * only separate groups from each other, so a variable with one group has nothing to split.
+     */
+    static java.util.SortedMap<Short, List<Varnode>> instancesByMergeGroup(HighVariable high) {
+        java.util.SortedMap<Short, List<Varnode>> groups = new TreeMap<>();
+        Varnode[] instances = high.getInstances();
+        if (instances != null) {
+            for (Varnode vn : instances) {
+                groups.computeIfAbsent(vn.getMergeGroup(), k -> new ArrayList<>()).add(vn);
+            }
+        }
+        return groups;
+    }
+
+    /** Addresses of the instructions whose p-code writes {@code vn}. */
+    private static Set<Address> definitionAddresses(Varnode vn) {
+        Set<Address> out = new LinkedHashSet<>();
+        ghidra.program.model.pcode.PcodeOp def = vn.getDef();
+        if (def != null && def.getSeqnum() != null) out.add(def.getSeqnum().getTarget());
+        return out;
+    }
+
+    /** Addresses of the instructions whose p-code reads {@code vn}. */
+    private static Set<Address> useAddresses(Varnode vn) {
+        Set<Address> out = new LinkedHashSet<>();
+        Iterator<ghidra.program.model.pcode.PcodeOp> uses = vn.getDescendants();
+        while (uses != null && uses.hasNext()) {
+            ghidra.program.model.pcode.PcodeOp op = uses.next();
+            if (op.getSeqnum() != null) out.add(op.getSeqnum().getTarget());
+        }
+        return out;
+    }
+
+    /** Where the given instances are written, else (for inputs) where they are read. */
+    private static Set<Address> footprint(Collection<Varnode> instances) {
+        Set<Address> defined = new TreeSet<>();
+        Set<Address> used = new TreeSet<>();
+        for (Varnode vn : instances) {
+            defined.addAll(definitionAddresses(vn));
+            used.addAll(useAddresses(vn));
+        }
+        return defined.isEmpty() ? used : defined;
+    }
+
+    private static boolean touches(Varnode vn, Address instruction) {
+        return definitionAddresses(vn).contains(instruction) || useAddresses(vn).contains(instruction);
+    }
+
+    private static List<Map<String, Object>> describeMergeGroups(
+            HighVariable high, java.util.SortedMap<Short, List<Varnode>> groups) {
+        short primary = high.getRepresentative() != null ? high.getRepresentative().getMergeGroup() : 0;
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map.Entry<Short, List<Varnode>> group : groups.entrySet()) {
+            Set<Address> defined = new LinkedHashSet<>();
+            Set<Address> used = new LinkedHashSet<>();
+            boolean input = false;
+            for (Varnode vn : group.getValue()) {
+                defined.addAll(definitionAddresses(vn));
+                used.addAll(useAddresses(vn));
+                input |= vn.isInput();
+            }
+            List<String> definedText = new ArrayList<>();
+            defined.forEach(a -> definedText.add(a.toString()));
+            List<String> usedText = new ArrayList<>();
+            used.forEach(a -> usedText.add(a.toString()));
+            out.add(JsonHelper.mapOf("merge_group", (int) group.getKey(),
+                "primary", group.getKey() == primary,
+                "instance_count", group.getValue().size(),
+                "is_input", input,
+                "defined_at", definedText,
+                "used_at", usedText));
+        }
+        return out;
+    }
+
+    @McpTool(path = "/get_variable_instances", method = "GET",
+            description = "List the merge groups of a decompiled local variable: the separately-assignable parts the decompiler speculatively joined under one name, each with the instruction addresses that define and use it. Use it to decide whether a variable should be split and where, then pass a merge_group or one of its addresses to split_variable. A variable with a single merge group cannot be split. On programs with multiple address spaces, prefix addresses with the space name (mem:1000).",
+            category = "function", access = ToolAccess.READ_ONLY)
+    public Response getVariableInstances(
+            @Param(value = "function_address", paramType = Param.FUNCTION_REF,
+                   description = "Function name or any address within the function that owns the variable.") Function func,
+            @Param(value = "variable_name",
+                   description = "Local variable named exactly as the decompiler shows it (get_functions fields=parameters,locals lists them).") String variableName,
+            @Param(value = "program", defaultValue = "") Program program) {
+        if (variableName == null || variableName.isBlank()) return Response.err("Variable name is required");
+        try {
+            return threadingStrategy.executeRead(() -> {
+                DecompileResults results = decompileFunction(func, program);
+                if (results == null || !results.decompileCompleted() || results.getHighFunction() == null) {
+                    return Response.err("Decompilation failed for function at " + func.getName());
+                }
+                HighSymbol symbol = findSymbolByName(results.getHighFunction(), variableName);
+                if (symbol == null) {
+                    return Response.err(variableNotFoundMessage(results.getHighFunction(), variableName));
+                }
+                HighVariable high = symbol.getHighVariable();
+                if (high == null) {
+                    return Response.err("Variable '" + variableName + "' has no instances in the decompiled code "
+                        + "(it exists only as a stored symbol), so there is nothing to list or split.");
+                }
+                java.util.SortedMap<Short, List<Varnode>> groups = instancesByMergeGroup(high);
+                boolean isolated = symbol.isIsolated();
+                boolean splittable = groups.size() > 1 && !isolated
+                    && high instanceof ghidra.program.model.pcode.HighLocal;
+                return Response.ok(JsonHelper.mapOf("status", "success",
+                    "variable_name", variableName,
+                    "type", high.getDataType().getName(),
+                    "storage", symbol.getStorage().toString(),
+                    "is_parameter", symbol.isParameter(),
+                    "is_isolated", isolated,
+                    "splittable", splittable,
+                    "merge_groups", describeMergeGroups(high, groups)));
+            });
+        } catch (Exception e) {
+            return ServiceUtils.fail("get_variable_instances", e);
+        }
+    }
+
+    private static String variableNotFoundMessage(HighFunction highFunction, String variableName) {
+        List<String> names = new ArrayList<>();
+        Iterator<HighSymbol> symbols = highFunction.getLocalSymbolMap().getSymbols();
+        while (symbols.hasNext()) names.add(symbols.next().getName());
+        return "Variable '" + variableName + "' not found in decompiled function. "
+            + (names.isEmpty() ? "" : "Available variables: " + String.join(", ", names) + ". ")
+            + buildVariableNameHint(variableName, names);
+    }
+
+    @McpTool(path = "/split_variable", method = "POST",
+            description = "Split one instance of a decompiled local out into its own variable, the decompiler's 'Split Out As New Variable'. Use it when the decompiler reused one name for unrelated values that share a register or stack slot. Identify the part to split by an instruction address that defines or uses it (instruction_address) and/or a merge_group from get_variable_instances. The new variable gets new_name and a locked type (an undefined type becomes the unsigned integer of the same size). Only variables with more than one merge group can be split; re-decompile afterwards, since other default names may be renumbered. On programs with multiple address spaces, prefix addresses with the space name (mem:1000).",
+            category = "function", access = ToolAccess.WRITE)
+    public Response splitVariable(
+            @Param(value = "function_address", paramType = Param.FUNCTION_REF, source = ParamSource.BODY,
+                   description = "Function name or any address within the function that owns the variable.") Function func,
+            @Param(value = "variable_name", source = ParamSource.BODY,
+                   description = "Local variable to split, named exactly as the decompiler shows it.") String variableName,
+            @Param(value = "new_name", source = ParamSource.BODY,
+                   description = "Name for the split-out variable. Must not already be used in the function.") String newName,
+            @Param(value = "instruction_address", paramType = Param.ADDRESS, source = ParamSource.BODY, defaultValue = "",
+                   description = "Address of an instruction that defines or uses the instance to split out. Required unless merge_group is given.") String addressText,
+            @Param(value = "merge_group", source = ParamSource.BODY, defaultValue = "-1",
+                   description = "Merge group from get_variable_instances. Required when instruction_address alone is ambiguous, otherwise optional.") int mergeGroup,
+            @Param(value = "program", defaultValue = "") Program program) {
+        if (variableName == null || variableName.isBlank()) return Response.err("Variable name is required");
+        if (newName == null || newName.isBlank()) return Response.err("New name is required");
+        final String requestedName = newName.strip();
+        if (addressText == null || addressText.isBlank()) {
+            if (mergeGroup < 0) return Response.err("Either instruction_address or merge_group is required; get_variable_instances lists both");
+        }
+        Address parsed = null;
+        if (addressText != null && !addressText.isBlank()) {
+            parsed = ServiceUtils.parseAddress(program, addressText);
+            if (parsed == null) return Response.err(ServiceUtils.getLastParseError());
+        }
+        final Address at = parsed;
+        try {
+            String text = threadingStrategy.executeWrite(program, "Split variable", () -> {
+                DecompileResults results = decompileFunction(func, program);
+                if (results == null || !results.decompileCompleted()) {
+                    throw new Refusal("Decompilation failed for function at " + func.getName());
+                }
+                HighFunction highFunction = results.getHighFunction();
+                if (highFunction == null) throw new Refusal("No high function available");
+
+                HighSymbol symbol = findSymbolByName(highFunction, variableName);
+                if (symbol == null) throw new Refusal(variableNotFoundMessage(highFunction, variableName));
+                HighVariable high = symbol.getHighVariable();
+                if (high == null) {
+                    throw new Refusal("Variable '" + variableName + "' has no instances in the decompiled code "
+                        + "(it exists only as a stored symbol), so there is nothing to split");
+                }
+                if (!(high instanceof ghidra.program.model.pcode.HighLocal)) {
+                    throw new Refusal("Variable '" + variableName + "' is not a local variable and cannot be split");
+                }
+                if (symbol.isIsolated()) {
+                    throw new Refusal("Variable '" + variableName
+                        + "' is already isolated (its type is locked), so the decompiler will not merge anything into it");
+                }
+                java.util.SortedMap<Short, List<Varnode>> groups = instancesByMergeGroup(high);
+                if (groups.size() < 2) {
+                    throw new Refusal("Variable '" + variableName + "' has a single merge group; there is nothing to split. "
+                        + "Only variables the decompiler speculatively merged can be split.");
+                }
+
+                Address instruction = null;
+                if (at != null) {
+                    Instruction containing = program.getListing().getInstructionContaining(at);
+                    instruction = containing != null ? containing.getAddress() : at;
+                }
+                Varnode chosen = null;
+                Set<Short> candidates = new TreeSet<>();
+                for (Map.Entry<Short, List<Varnode>> group : groups.entrySet()) {
+                    if (mergeGroup >= 0 && group.getKey() != mergeGroup) continue;
+                    for (Varnode vn : group.getValue()) {
+                        if (instruction == null || touches(vn, instruction)) {
+                            candidates.add(group.getKey());
+                            if (chosen == null) chosen = vn;
+                        }
+                    }
+                }
+                String overview = " Merge groups: " + JsonHelper.toJson(describeMergeGroups(high, groups));
+                if (candidates.isEmpty()) {
+                    throw new Refusal(mergeGroup >= 0 && !groups.containsKey((short) mergeGroup)
+                        ? "Variable '" + variableName + "' has no merge group " + mergeGroup + "." + overview
+                        : "No instance of '" + variableName + "' is defined or used at " + addressText
+                            + (mergeGroup >= 0 ? " in merge group " + mergeGroup : "") + "." + overview);
+                }
+                if (candidates.size() > 1) {
+                    throw new Refusal("instruction_address " + addressText + " touches several merge groups " + candidates
+                        + " of '" + variableName + "'; pass merge_group to choose one." + overview);
+                }
+
+                String originalName = symbol.getName();
+                boolean nameLocked = symbol.isNameLocked();
+                boolean instanceMapped = nameLocked
+                    && chosen.getMergeGroup() == high.getRepresentative().getMergeGroup();
+                if (requestedName.equals(originalName)) {
+                    if (nameLocked && !instanceMapped) {
+                        throw new Refusal("The name '" + originalName + "' is attached to another instance of the variable");
+                    }
+                } else if (!program.getSymbolTable().getSymbols(requestedName, func).isEmpty()) {
+                    throw new Refusal("Duplicate name: '" + requestedName + "' is already used in " + func.getName());
+                }
+
+                // Captured from the unsplit graph: this is what the stored variable must reproduce.
+                final Set<Address> expectedFootprint = footprint(groups.get(chosen.getMergeGroup()));
+
+                HighVariable split;
+                try {
+                    split = highFunction.splitOutMergeGroup(high, chosen);
+                } catch (ghidra.program.model.pcode.PcodeException e) {
+                    throw new Refusal("Split failed: " + e.getMessage());
+                }
+                if (split == high && high instanceof ghidra.program.model.pcode.HighParam) {
+                    throw new Refusal("The instance belongs to the parameter's own merge group; rename the parameter instead");
+                }
+                HighSymbol splitSymbol = split.getSymbol();
+                if (splitSymbol == null) throw new Refusal("The decompiler produced no symbol for the split-out variable");
+
+                DataType dataType = splitSymbol.getDataType();
+                if (ghidra.program.model.data.Undefined.isUndefined(dataType)) {
+                    dataType = ghidra.program.model.data.AbstractIntegerDataType.getUnsignedDataType(
+                        dataType.getLength(), program.getDataTypeManager());
+                }
+                try {
+                    HighFunctionDBUtil.updateDBVariable(splitSymbol, requestedName, dataType, SourceType.USER_DEFINED);
+                } catch (ghidra.util.exception.DuplicateNameException | InvalidInputException e) {
+                    throw new Refusal("Could not commit the split variable: " + e.getMessage());
+                }
+                String verification = verifyPersistedVariableUpdate(splitSymbol, requestedName, dataType);
+                if (verification != null) throw new Refusal(verification);
+
+                // The split lives only in this HighFunction until the stored variable binds to the
+                // same values in a fresh decompile; a variable keyed by a hash of the split graph
+                // can exist in the database and still never match again.
+                DecompileResults fresh = decompileFunctionNoRetry(func, program);
+                HighSymbol freshSymbol = fresh != null && fresh.decompileCompleted() && fresh.getHighFunction() != null
+                    ? findSymbolByName(fresh.getHighFunction(), requestedName) : null;
+                HighVariable freshHigh = freshSymbol != null ? freshSymbol.getHighVariable() : null;
+                if (freshHigh == null) {
+                    throw new Refusal("The split was written but '" + requestedName
+                        + "' did not come back in a fresh decompile, so it would not persist");
+                }
+                Set<Address> actual = footprint(Arrays.asList(freshHigh.getInstances()));
+                if (!actual.equals(expectedFootprint)) {
+                    throw new Refusal("The split did not persist: after re-decompiling, '" + requestedName
+                        + "' covers " + actual + " instead of " + expectedFootprint
+                        + ". The stored variable could not be bound to the split values (storage "
+                        + splitSymbol.getStorage() + ").");
+                }
+
+                return "Split '" + originalName + "' (merge group " + chosen.getMergeGroup() + ") out as '"
+                    + requestedName + "' with type " + dataType.getName()
+                    + ". Re-decompile (force_decompile or get_functions fields=decompiled_code) to see the result; "
+                    + "other default-named variables may be renumbered.";
+            });
+            return Response.success(text);
+        } catch (Refusal r) {
+            return Response.err(r.getMessage());
+        } catch (Exception e) {
+            Msg.error(this, "Split variable failed", e);
+            return ServiceUtils.fail("split_variable", e);
+        }
+    }
+
     static DataType resolveThisPointerType(DataTypeManager dtm, String thisType) {
         if (dtm == null) {
             return null;
