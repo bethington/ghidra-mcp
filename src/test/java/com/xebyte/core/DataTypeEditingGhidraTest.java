@@ -95,6 +95,22 @@ public class DataTypeEditingGhidraTest {
         assertEquals("field documentation", original.getComponent(0).getComment());
     }
 
+    @Test public void structLayoutIncludesFieldComments() {
+        ok(service.createStruct(
+            "S",
+            "[{\"name\":\"documented\",\"type\":\"uint\",\"comment\":\"field documentation\"},"
+                + "{\"name\":\"plain\",\"type\":\"int\"}]",
+            false,
+            program,
+            "/Types"));
+        com.google.gson.JsonObject layout = com.google.gson.JsonParser.parseString(
+            service.getStructLayout("/Types/S", program).toJson()).getAsJsonObject();
+        com.google.gson.JsonArray fields = layout.getAsJsonArray("fields");
+        assertEquals(2, fields.size());
+        assertEquals("field documentation", fields.get(0).getAsJsonObject().get("comment").getAsString());
+        assertFalse(fields.get(1).getAsJsonObject().has("comment"));
+    }
+
     @Test public void structDescriptionsRejectMissingInputsAndNonStructures() {
         ok(service.createStruct("S", "[{\"name\":\"value\",\"type\":\"uint\"}]", false, program, "/Types"));
         ok(service.setStructDescription("S", "Keep me", program));
