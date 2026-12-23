@@ -1,5 +1,25 @@
 # Ghidra MCP Tool Usage Guide
 
+## Reused variable names: Split Out As New Variable
+
+When one decompiled name holds unrelated values, load the `function` tool group and call
+`get_variable_instances(function_address, variable_name)`. Each entry of `merge_groups` lists
+the addresses that define and use that part; `splittable` is false for a single group.
+
+```python
+split_variable(
+    function_address="<function>",
+    variable_name="iVar1",
+    new_name="secondResult",
+    instruction_address="<an address from defined_at or used_at>",  # or merge_group=1
+)
+```
+
+Pass `merge_group` when an address touches several groups. The new variable is type-locked
+(an `undefined` type becomes the unsigned integer of the same size), so later decompiles keep
+it separate. The write is refused and rolled back if a fresh decompile does not bind the stored
+variable to the same values. Re-decompile afterwards: other default names may be renumbered.
+
 ## Shifted pointers: Adjust Pointer Offset
 
 Load the `function` tool group and call `adjust_pointer_offset` to perform the
