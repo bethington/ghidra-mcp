@@ -4,6 +4,14 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- `get_struct_layout` now includes each struct field's `comment` when set, matching `get_type_size` (#724).
+
+---
+
 ## v7.2.0 - 2026-12-14 — minor: localized decompiler overrides, atomic bulk editing, and the mcp 2.x SDK
 
 ### Added — localized decompiler overrides (#712)
@@ -59,6 +67,17 @@ Complete version history for the Ghidra MCP Server project.
   default test heap; a flaky decompilation-tree teardown is fixed (#717).
 - Install steps and stale version pins corrected (#690); the change-to-tests
   table moved to `CODING_STANDARDS.md` (#708).
+
+### Added — split a reused decompiler variable
+
+- `split_variable` and `get_variable_instances` add the decompiler's "Split Out As New
+  Variable". When the decompiler reuses one name for unrelated values (several merge groups of
+  one variable), `get_variable_instances` lists each group with the instructions that define
+  and use it, and `split_variable` gives the chosen group its own named, type-locked variable,
+  addressed by `instruction_address` and/or `merge_group`. Ghidra's in-memory split alone does
+  not persist, so every split is re-decompiled inside the same transaction and refused (and
+  rolled back) unless the stored variable still covers exactly the values captured from the
+  unsplit decompile. Both tools are in GUI and headless mode.
 
 ### Changed — type editing preserves layouts and references
 
