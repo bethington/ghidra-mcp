@@ -2536,7 +2536,8 @@
       "category": "program",
       "params": [
         "path",
-        "auto_analyze"
+        "auto_analyze",
+        "recover_unsaved"
       ],
       "servers": [
         "gui",

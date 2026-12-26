@@ -6,6 +6,7 @@ import com.xebyte.core.EndpointDef;
 import com.xebyte.core.ProgramScriptService;
 import com.xebyte.core.ProjectProgramProvider;
 import com.xebyte.core.Response;
+import com.xebyte.core.UnsavedRecoveryException;
 import com.xebyte.headless.HeadlessProgramProvider;
 import ghidra.framework.model.DomainFile;
 import ghidra.framework.model.DomainFolder;
@@ -21,6 +22,8 @@ import java.util.Map;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -335,5 +338,35 @@ public class ProjectProgramProviderTest {
         assertEquals(false, out.get("project_server_bound"));
         assertEquals(List.of("/fw/a"), out.get("open_programs"));
         assertFalse("running_tools is GUI-only", out.containsKey("running_tools"));
+    }
+
+    // ---------------------------------------------------------- crash recovery (#741)
+
+    @Test
+    public void aFileWithUnsavedRecoveryIsRefusedBeforeAnyOpen() throws Exception {
+        Fixture f = new Fixture();
+        DomainFile df = f.file("/fw/a").getDomainFile();
+        when(df.canRecover()).thenReturn(true);
+
+        assertThrows(UnsavedRecoveryException.class, () -> f.getProgram("/fw/a"));
+        assertThrows(UnsavedRecoveryException.class, () -> f.getProgram("a"));
+
+        verify(df, never()).getDomainObject(any(), anyBoolean(), anyBoolean(), any());
+        verify(df, never()).getImmutableDomainObject(any(), anyInt(), any());
+    }
+
+    @Test
+    public void aFailedRecoveryIsReportedNotOpenedReadOnly() throws Exception {
+        Fixture f = new Fixture();
+        DomainFile df = f.file("/fw/a").getDomainFile();
+        when(df.canRecover()).thenReturn(true);
+        when(df.getDomainObject(any(), anyBoolean(), eq(true), any()))
+            .thenThrow(new java.io.IOException("bad snapshot"));
+
+        java.io.IOException e = assertThrows(java.io.IOException.class,
+            () -> f.openDomainFile(df, true));
+
+        assertEquals("bad snapshot", e.getMessage());
+        verify(df, never()).getImmutableDomainObject(any(), anyInt(), any());
     }
 }
