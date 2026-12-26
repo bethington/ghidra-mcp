@@ -13,6 +13,10 @@ Complete version history for the Ghidra MCP Server project.
   that port on every address (`*:8089`). On macOS the bind to `127.0.0.1` succeeded
   anyway, so the server silently took the other process's loopback traffic. With an
   exact port (the headless server) it now reports the port as taken instead.
+- Opening a program no longer deletes the recovery files a Ghidra crash left behind (#741).
+  `open_program`, and any tool that opens a program on demand, now refuses a program with unsaved
+  changes to recover and says how to keep them. `open_program` gains `recover_unsaved`, which
+  restores them without saving.
 
 ---
 

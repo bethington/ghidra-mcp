@@ -5973,7 +5973,7 @@
     {
       "category": "program",
       "category_description": "Program management, script execution, memory read, bookmarks, save",
-      "description": "Open a program from the open project (by project path, or by filename when unique) and keep it open. On the GUI it is also shown in a CodeBrowser. Any endpoint's program= opens on demand too; this is for opening deliberately, analysing on open, or getting diagnostics when a file cannot be opened (the paths the project does contain, and whether it is bound to a Ghidra Server).",
+      "description": "Open a program from the open project (by project path, or by filename when unique) and keep it open. On the GUI it is also shown in a CodeBrowser. Any endpoint's program= opens on demand too; this is for opening deliberately, analysing on open, or getting diagnostics when a file cannot be opened (the paths the project does contain, and whether it is bound to a Ghidra Server). A program with unsaved changes from a Ghidra crash is refused, because opening it would delete them; pass recover_unsaved=true to restore them.",
       "destructive": false,
       "method": "POST",
       "params": [
@@ -5988,6 +5988,14 @@
           "default": "false",
           "description": "Run auto-analysis after opening",
           "name": "auto_analyze",
+          "required": false,
+          "source": "body",
+          "type": "boolean"
+        },
+        {
+          "default": "false",
+          "description": "Restore unsaved changes a Ghidra crash left behind. They stay unsaved: save_program keeps them, close_program save=false discards them. No effect when there are none.",
+          "name": "recover_unsaved",
           "required": false,
           "source": "body",
           "type": "boolean"
