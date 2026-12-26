@@ -84,7 +84,15 @@ public final class FunctionFacts {
             "body_start", "body_end", "decompiled_code",
             "plate_comment", "comments", "labels", "tags", "parameters", "locals",
             "callers", "call_context", "callees", "xrefs", "disassembly",
-            "jump_targets", "refs", "decompiler_symbols");
+            "jump_targets", "refs", "decompiler_symbols", "line_map");
+
+    /**
+     * Fields returned only when {@code fields=} names them; the full bundle (fields omitted)
+     * leaves them out. {@code line_map} is one entry per line of {@code decompiled_code}, and
+     * every default bundle, bulk entries included, would grow by that for callers who never
+     * render the C (#651).
+     */
+    public static final Set<String> OPT_IN_FIELDS = Set.of("line_map");
 
     /**
      * The bundle's own decompiler settings: show EOL comments, in {@code //} style.
@@ -155,7 +163,10 @@ public final class FunctionFacts {
     }
 
     private static boolean wantsField(Set<String> fields, String name) {
-        return fields == null || fields.contains(name);
+        if (fields == null) {
+            return !OPT_IN_FIELDS.contains(name);
+        }
+        return fields.contains(name);
     }
 
     public static Map<String, Object> build(Program program, Function func, Options options,
@@ -176,7 +187,8 @@ public final class FunctionFacts {
         boolean wantsAll = fields == null;
         // refs takes the addresses the decompiled code loads and stores, so it decompiles too.
         boolean needsTargetDecompile = wantsAll || wantsField(fields, "decompiled_code")
-            || wantsField(fields, "refs") || wantsField(fields, "decompiler_symbols");
+            || wantsField(fields, "refs") || wantsField(fields, "decompiler_symbols")
+            || wantsField(fields, "line_map");
         boolean needsCallContext = wantsField(fields, "call_context")
             && includeCallContext && callContextLimit > 0;
 
@@ -185,7 +197,10 @@ public final class FunctionFacts {
         // its callers' call sites -- says which dialect produced it. Stamped here, in
         // the producer, so every surface rendering this map inherits the label rather
         // than each having to remember it; in bulk mode that puts it on every entry.
-        if (wantsField(fields, "decompiled_code") || needsCallContext) {
+        // A line map is stamped too: its line numbers and addresses are the C's, and a
+        // different variant's C would have different lines at different addresses.
+        if (wantsField(fields, "decompiled_code") || needsCallContext
+                || wantsField(fields, "line_map")) {
             ServiceUtils.putLanguageSelection(out, program);
         }
 
@@ -240,6 +255,17 @@ public final class FunctionFacts {
                     out.put("decompile_failed", true);
                     out.put("decompile_error", decompileError(decomp, decompiler));
                 }
+            }
+        }
+
+        if (wantsField(fields, "line_map")) {
+            if (decompiled && decomp.getCCodeMarkup() != null) {
+                out.put("line_map", collectLineMap(DecompilerUtils.toLines(decomp.getCCodeMarkup()),
+                    program));
+            } else {
+                out.put("line_map", null);
+                out.put("decompile_failed", true);
+                out.put("decompile_error", decompileError(decomp, decompiler));
             }
         }
 
@@ -598,6 +624,46 @@ public final class FunctionFacts {
         return out;
     }
 
+    /**
+     * Which addresses each line of {@code decompiled_code} covers (#651), so a caller can put
+     * an addressed Ghidra comment on a line of the C and find the line an existing comment
+     * belongs to.
+     *
+     * <p>One entry per line, from the same {@link DecompilerUtils#toLines} walk
+     * {@code call_context} uses, so the two agree on what line N is. {@code addresses} is
+     * every distinct address a token on the line carries, sorted; {@code address} is the
+     * lowest of them, the one to write a new comment at. A line with no address of its own
+     * -- blank, a brace, a declaration, a rendered comment -- has {@code address} null and
+     * {@code addresses} empty; take the nearest mapped line.
+     *
+     * <p>{@link ClangCommentToken}s are skipped: a rendered EOL comment carries the address
+     * it is attached to, so counting it would map the comment line to the statement under it
+     * and a UI would attach the next comment to the comment.
+     */
+    private static List<Map<String, Object>> collectLineMap(List<ClangLine> lines, Program program) {
+        List<Map<String, Object>> out = new ArrayList<>(lines.size());
+        for (ClangLine line : lines) {
+            java.util.TreeSet<Address> addresses = new java.util.TreeSet<>();
+            for (ClangToken token : line.getAllTokens()) {
+                if (token instanceof ClangCommentToken) continue;
+                Address min = token.getMinAddress();
+                if (min != null) addresses.add(min);
+                Address max = token.getMaxAddress();
+                if (max != null) addresses.add(max);
+            }
+            List<String> keys = new ArrayList<>(addresses.size());
+            for (Address a : addresses) {
+                keys.add(AddressKeys.of(a, program));
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("line_number", line.getLineNumber());
+            item.put("address", keys.isEmpty() ? null : keys.get(0));
+            item.put("addresses", keys);
+            out.add(item);
+        }
+        return out;
+    }
+
     private static int indexOfLineContaining(List<ClangLine> lines, Address site) {
         for (int i = 0; i < lines.size(); i++) {
             for (ClangToken token : lines.get(i).getAllTokens()) {
@@ -674,7 +740,8 @@ public final class FunctionFacts {
     /** Whether a {@code fields=} subset pays for target decompilation. */
     public static boolean requiresTargetDecompile(Set<String> fields) {
         return fields == null || fields.contains("decompiled_code")
-            || fields.contains("refs") || fields.contains("decompiler_symbols");
+            || fields.contains("refs") || fields.contains("decompiler_symbols")
+            || fields.contains("line_map");
     }
 
     /**

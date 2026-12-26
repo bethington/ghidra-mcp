@@ -65,6 +65,7 @@ public class FunctionBlockParityGhidraTest {
         // Rendered when present; not in a default tree (see FunctionBlock.TREE_FIELDS).
         FIELD_TO_HEADER.put("call_context", "context");
         FIELD_TO_HEADER.put("disassembly", "disasm");
+        FIELD_TO_HEADER.put("line_map", "line");
     }
 
     private ProgramBuilder builder;
