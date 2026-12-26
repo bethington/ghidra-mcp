@@ -701,6 +701,7 @@
       "category": "datatype",
       "params": [
         "category_path",
+        "category",
         "program"
       ],
       "servers": [
@@ -735,7 +736,8 @@
         "values",
         "size",
         "program",
-        "category_path"
+        "category_path",
+        "category"
       ],
       "servers": [
         "gui",
@@ -783,7 +785,8 @@
         "parameters",
         "program",
         "calling_convention",
-        "category_path"
+        "category_path",
+        "category"
       ],
       "servers": [
         "gui",
@@ -872,7 +875,9 @@
         "fields",
         "replace_placeholder",
         "program",
-        "category_path"
+        "category_path",
+        "category",
+        "description"
       ],
       "servers": [
         "gui",
@@ -888,7 +893,8 @@
         "name",
         "fields",
         "program",
-        "category_path"
+        "category_path",
+        "category"
       ],
       "servers": [
         "gui",
@@ -2046,7 +2052,7 @@
         "gui",
         "headless"
       ],
-      "description": "Get structure layout"
+      "description": "Get a structure's path, size, description and fields (offset, size, type, name, and comment when the field has one)"
     },
     {
       "path": "/get_type_size",
@@ -2494,6 +2500,7 @@
       "params": [
         "type_name",
         "category_path",
+        "category",
         "program"
       ],
       "servers": [
@@ -2627,13 +2634,16 @@
         "size",
         "replace_placeholder",
         "force",
-        "program"
+        "program",
+        "category_path",
+        "category",
+        "description"
       ],
       "servers": [
         "gui",
         "headless"
       ],
-      "description": "Replace a structure in one step: optionally remove an existing same-named type, then create with fields JSON (same shape as create_struct). Use when resize_struct cannot apply or you are rebuilding layout from get_struct_layout export. Set force=true to delete a non-stub type that is not referenced."
+      "description": "Replace a structure's fields in one step (fields shape as create_struct). An existing structure is rewritten IN PLACE, so fields and pointers in other types that use it stay valid; an embedded copy with no room to grow is reported in warnings. A 1-byte placeholder/Demangler stub is replaced without force (replace_placeholder, default true); a full-sized structure needs force=true. An existing type of another kind (union, typedef, enum) is deleted and replaced, which breaks what used it: with force=true, or without it when it is a 1-byte placeholder. With no existing type it creates one. Use resize_struct to change only the size."
     },
     {
       "path": "/remove_function_tag",

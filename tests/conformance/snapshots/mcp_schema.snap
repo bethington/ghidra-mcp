@@ -1756,6 +1756,9 @@
       "method": "POST",
       "params": [
         {
+          "aliases": [
+            "category"
+          ],
           "description": "New category as a /-separated path, e.g. /MyTypes/Network. Missing parent categories are created too.",
           "name": "category_path",
           "required": true,
@@ -1861,6 +1864,9 @@
           "type": "string"
         },
         {
+          "aliases": [
+            "category"
+          ],
           "default": "",
           "description": "Category for the new enumeration",
           "name": "category_path",
@@ -1989,6 +1995,9 @@
           "type": "string"
         },
         {
+          "aliases": [
+            "category"
+          ],
           "default": "",
           "description": "Category for the reusable function definition",
           "name": "category_path",
@@ -2219,7 +2228,7 @@
     {
       "category": "datatype",
       "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
-      "description": "Create a structure data type. Body fields must be a JSON array of objects; each object needs name and type, with optional offset. Example fields: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]. Type may be any resolvable Ghidra data type or existing struct name. Set replace_placeholder=true to delete a 1-byte demangler/placeholder type with the same name before creating. To change size of an existing struct in place, use resize_struct; for atomic delete+recreate, use recreate_struct (see docs/STRUCT_RESIZE_WORKFLOW.md).",
+      "description": "Create a structure data type. Body fields must be a JSON array of objects; each object needs name and type, with optional offset. Example fields: [{ \"name\":\"dwId\", \"type\":\"uint\", \"offset\":0},{ \"name\":\"pNext\", \"type\":\"void *\", \"offset\":4}]. Type may be any resolvable Ghidra data type or existing struct name. Set replace_placeholder=true to delete a 1-byte demangler/placeholder type with the same name before creating. To change size of an existing struct in place, use resize_struct; to replace an existing struct's fields in place, use recreate_struct (see docs/STRUCT_RESIZE_WORKFLOW.md).",
       "destructive": false,
       "method": "POST",
       "params": [
@@ -2254,9 +2263,20 @@
           "type": "string"
         },
         {
+          "aliases": [
+            "category"
+          ],
           "default": "",
-          "description": "Category for the new structure, e.g. /VTables",
+          "description": "Category for the new structure, e.g. /VTables. Empty means the root category.",
           "name": "category_path",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Optional structure description, returned by get_struct_layout.",
+          "name": "description",
           "required": false,
           "source": "body",
           "type": "string"
@@ -2295,6 +2315,9 @@
           "type": "string"
         },
         {
+          "aliases": [
+            "category"
+          ],
           "default": "",
           "description": "Category for the new union",
           "name": "category_path",
@@ -4812,7 +4835,7 @@
     {
       "category": "datatype",
       "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
-      "description": "Get structure field layout",
+      "description": "Get a structure's path, size, description and fields (offset, size, type, name, and comment when the field has one)",
       "destructive": false,
       "method": "GET",
       "params": [
@@ -5902,6 +5925,9 @@
           "type": "string"
         },
         {
+          "aliases": [
+            "category"
+          ],
           "description": "Destination category as a /-separated path, e.g. /MyTypes/Network. It is created, with any missing parents, if it does not exist.",
           "name": "category_path",
           "required": true,
@@ -6160,19 +6186,19 @@
     {
       "category": "datatype",
       "category_description": "Struct/enum/union CRUD, apply data types, type conflicts, validation",
-      "description": "Replace a structure in one step: optionally remove an existing same-named type, then create with fields JSON (same shape as create_struct). Use when resize_struct cannot apply or you are rebuilding layout from get_struct_layout export. Set force=true to delete a non-stub type that is not referenced.",
+      "description": "Replace a structure's fields in one step (fields shape as create_struct). An existing structure is rewritten IN PLACE, so fields and pointers in other types that use it stay valid; an embedded copy with no room to grow is reported in warnings. A 1-byte placeholder/Demangler stub is replaced without force (replace_placeholder, default true); a full-sized structure needs force=true. An existing type of another kind (union, typedef, enum) is deleted and replaced, which breaks what used it: with force=true, or without it when it is a 1-byte placeholder. With no existing type it creates one. Use resize_struct to change only the size.",
       "destructive": false,
       "method": "POST",
       "params": [
         {
-          "description": "Name of the structure to (re)create. An existing same-named type is deleted first, but only when replace_placeholder or force allows it.",
+          "description": "Name of the structure to (re)create. Without category_path it is matched across every category; with one, only in that category.",
           "name": "name",
           "required": true,
           "source": "body",
           "type": "string"
         },
         {
-          "description": "JSON array of field objects, exactly the shape create_struct takes: required keys name and type, optional offset as a decimal BYTE offset. field_name/fieldName, field_type/fieldType/data_type/dataType and field_offset/fieldOffset/off are accepted as alternates. Field names get the project's Hungarian prefix applied automatically.",
+          "description": "JSON array of field objects, exactly the shape create_struct takes: required keys name and type, optional offset as a decimal BYTE offset. field_name/fieldName, field_type/fieldType/data_type/dataType and field_offset/fieldOffset/off are accepted as alternates.",
           "name": "fields",
           "required": true,
           "source": "body",
@@ -6180,7 +6206,7 @@
         },
         {
           "default": "0",
-          "description": "Optional minimum total size in bytes after create; grows with undefined padding when larger than implied field layout.",
+          "description": "Optional total size in bytes, applied after the fields are laid out (as resize_struct with force).",
           "name": "size",
           "required": false,
           "source": "body",
@@ -6188,7 +6214,7 @@
         },
         {
           "default": "true",
-          "description": "Delete a 1-byte placeholder/Demangler stub before recreate (default true).",
+          "description": "Replace a 1-byte placeholder/Demangler stub without force (default true).",
           "name": "replace_placeholder",
           "required": false,
           "source": "body",
@@ -6196,7 +6222,7 @@
         },
         {
           "default": "false",
-          "description": "Delete an existing full-sized struct before recreate (fails if referenced).",
+          "description": "Replace an existing full-sized structure's fields (in place), or delete and replace a same-named type of another kind.",
           "name": "force",
           "required": false,
           "source": "body",
@@ -6208,6 +6234,25 @@
           "name": "program",
           "required": false,
           "source": "query",
+          "type": "string"
+        },
+        {
+          "aliases": [
+            "category"
+          ],
+          "default": "",
+          "description": "Category of the structure, e.g. /VTables. An existing structure is looked up there; a new one is created there. Empty means: match the name in any category, and create in the root.",
+          "name": "category_path",
+          "required": false,
+          "source": "body",
+          "type": "string"
+        },
+        {
+          "default": "",
+          "description": "Optional structure description. Empty keeps an existing structure's description.",
+          "name": "description",
+          "required": false,
+          "source": "body",
           "type": "string"
         }
       ],
