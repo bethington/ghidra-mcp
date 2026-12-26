@@ -9,6 +9,10 @@ Complete version history for the Ghidra MCP Server project.
 ### Fixed
 
 - `get_struct_layout` now includes each struct field's `comment` when set, matching `get_type_size` (#724).
+- The TCP listener now moves to the next port when another process already listens on
+  that port on every address (`*:8089`). On macOS the bind to `127.0.0.1` succeeded
+  anyway, so the server silently took the other process's loopback traffic. With an
+  exact port (the headless server) it now reports the port as taken instead.
 
 ---
 
