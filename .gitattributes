@@ -8,10 +8,10 @@
 # normalised repository removes the whole class of bug rather than the two
 # instances that happened to be noticed. See #476.
 #
-# The one-time normalisation of the files already in the index is a separate
-# commit, to be made when the merge queue is empty -- it touches ~225 files and
-# would collide with every open pull request. This file only sets the policy
-# going forward.
+# The files already in the index were normalised in one separate commit
+# ("chore: renormalize 159 files stored with CRLF against .gitattributes"),
+# after which `git add --renormalize .` stages nothing. If it ever stages
+# something again, a file was committed around this policy.
 * text=auto eol=lf
 
 # Windows-native scripts keep CRLF.
