@@ -9,6 +9,10 @@ Complete version history for the Ghidra MCP Server project.
 ### Fixed
 
 - `get_struct_layout` now includes each struct field's `comment` when set, matching `get_type_size` (#724).
+- Opening a program no longer deletes the recovery files a Ghidra crash left behind (#741).
+  `open_program`, and any tool that opens a program on demand, now refuses a program with unsaved
+  changes to recover and says how to keep them. `open_program` gains `recover_unsaved`, which
+  restores them without saving.
 
 ---
 

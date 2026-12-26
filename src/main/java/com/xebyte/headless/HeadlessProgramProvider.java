@@ -69,17 +69,17 @@ public class HeadlessProgramProvider extends ProjectProgramProvider {
     }
 
     @Override
-    public Program openDomainFile(DomainFile df) throws Exception {
+    public Program openDomainFile(DomainFile df, boolean recoverUnsaved) throws Exception {
         CheckoutLeases current = leases;
         if (current == null) {
-            return super.openDomainFile(df);
+            return super.openDomainFile(df, recoverUnsaved);
         }
         // Already open is not a new open: a checkout now would leave this copy behind it.
         if (isOpen(df.getPathname())) {
-            return super.openDomainFile(df);
+            return super.openDomainFile(df, recoverUnsaved);
         }
         DomainFile target = checkOutForLease(df);
-        Program program = super.openDomainFile(target);
+        Program program = super.openDomainFile(target, recoverUnsaved);
         long now = System.currentTimeMillis();
         if (target.isCheckedOut()) {
             current.opened(target.getPathname(), program.getModificationNumber(), now);

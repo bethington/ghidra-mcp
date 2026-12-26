@@ -1119,7 +1119,7 @@ public final class ServiceUtils {
             Program program;
             try {
                 program = provider.getProgram(programName);
-            } catch (AmbiguousProgramException e) {
+            } catch (AmbiguousProgramException | UnsavedRecoveryException e) {
                 return new ProgramOrError(null, ServiceUtils.fail(e));
             }
             if (program == null) {
