@@ -1,6 +1,7 @@
 # Ghidra MCP Server
 
 [![MCP Toplist](https://mcptoplist.com/badge/glama%2Fbethington%2Fghidra-mcp.svg)](https://mcptoplist.com/server/glama%2Fbethington%2Fghidra-mcp)
+<a href="https://news.ycombinator.com/item?id=46882389"><img src="https://hackergit.org/badge/bethington/ghidra-mcp.svg?style=rank&amp;rank=day" alt="Hacker News: #1 Repo of the Day, Feb 4, 2026" width="250" height="55"></a>
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/bethington/ghidra-mcp/tests.yml?branch=main&style=for-the-badge&label=Tests&logo=github-actions&logoColor=white)](https://github.com/bethington/ghidra-mcp/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/bethington/ghidra-mcp?style=for-the-badge&logo=github&logoColor=white&color=blue)](https://github.com/bethington/ghidra-mcp/releases/latest)
