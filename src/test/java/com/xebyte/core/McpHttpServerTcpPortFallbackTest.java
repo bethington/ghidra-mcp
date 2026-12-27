@@ -78,6 +78,48 @@ public class McpHttpServerTcpPortFallbackTest {
         }
     }
 
+    /**
+     * Windows refuses the wildcard probe when any single address holds the port, such as a
+     * LAN address that does not overlap ours. Simulated, so it runs on every system.
+     */
+    @Test
+    public void onWindowsARefusedProbeAloneDoesNotMakeThePortTaken() throws IOException {
+        int free;
+        try (ServerSocket socket = listen("127.0.0.1")) {
+            free = socket.getLocalPort();
+        }
+        McpHttpServer.requireNoOverlappingListener(
+                new InetSocketAddress("127.0.0.1", free), "Windows 11", REFUSED);
+    }
+
+    @Test
+    public void onWindowsARefusedProbeCountsWhenOurAddressIsServed() throws IOException {
+        for (String held : new String[] {"0.0.0.0", "127.0.0.1"}) {
+            try (ServerSocket other = listen(held)) {
+                assertThrows(held, BindException.class, () -> McpHttpServer.requireNoOverlappingListener(
+                        new InetSocketAddress("127.0.0.1", other.getLocalPort()), "Windows 11", REFUSED));
+            }
+        }
+    }
+
+    /** Our own wildcard bind really is refused there, whichever address holds the port. */
+    @Test
+    public void onWindowsARefusedProbeBlocksAWildcardBind() {
+        assertThrows(BindException.class, () -> McpHttpServer.requireNoOverlappingListener(
+                new InetSocketAddress("0.0.0.0", 8089), "Windows 11", REFUSED));
+    }
+
+    /** macOS refuses the probe only for a real overlap, so nothing needs to be asked. */
+    @Test
+    public void onMacOsARefusedProbeIsEnough() {
+        assertThrows(BindException.class, () -> McpHttpServer.requireNoOverlappingListener(
+                new InetSocketAddress("127.0.0.1", 8089), "Mac OS X", REFUSED));
+    }
+
+    private static final McpHttpServer.BindProbe REFUSED = (host, port) -> {
+        throw new BindException("Address already in use: bind");
+    };
+
     /** Connections the server closed linger in TIME_WAIT; they must not count as holding the port. */
     @Test
     public void restartsOnTheSamePortAfterServingRequests() throws IOException {

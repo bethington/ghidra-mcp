@@ -397,7 +397,7 @@ public final class McpHttpServer {
 
     /** Bind {@code address}, or throw {@code BindException} when any listener already serves it. */
     static com.sun.net.httpserver.HttpServer bindTcp(InetSocketAddress address) throws IOException {
-        requireNoOverlappingListener(address);
+        requireNoOverlappingListener(address, System.getProperty("os.name", ""), McpHttpServer::probeBind);
         return com.sun.net.httpserver.HttpServer.create(address, 0);
     }
 
@@ -416,22 +416,28 @@ public final class McpHttpServer {
      *
      * <p>Linux refuses overlapping listeners itself, and there a probe of {@code [::]} would
      * also collide with an IPv4-only listener that does not overlap {@code [::1]}.
+     *
+     * <p>Windows lets a specific address bind over a wildcard listener too, but there the
+     * JDK binds exclusively, and an exclusive wildcard bind is refused when <em>any</em>
+     * address holds the port, such as a LAN address that leaves loopback free. So a refused
+     * probe counts only when something accepts connections on {@code address} itself.
      */
-    private static void requireNoOverlappingListener(InetSocketAddress address) throws java.net.BindException {
+    static void requireNoOverlappingListener(InetSocketAddress address, String osName, BindProbe bindProbe)
+            throws java.net.BindException {
         java.net.InetAddress host = address.getAddress();
         if (address.getPort() == 0 || host == null
-                || System.getProperty("os.name", "").startsWith("Linux")) {
+                || osName.startsWith("Linux")) {
             return;
         }
         List<String> overlapping = host.isAnyLocalAddress() ? List.of("0.0.0.0", "127.0.0.1")
                 : host instanceof java.net.Inet6Address ? List.of("::") : List.of("0.0.0.0");
         for (String other : overlapping) {
-            var family = other.contains(":") ? java.net.StandardProtocolFamily.INET6
-                    : java.net.StandardProtocolFamily.INET;
-            try (var probe = java.nio.channels.SocketChannel.open(family)) {
-                probe.setOption(java.net.StandardSocketOptions.SO_REUSEADDR, true);
-                probe.bind(new InetSocketAddress(other, address.getPort()));
+            try {
+                bindProbe.bind(other, address.getPort());
             } catch (java.net.BindException e) {
+                if (osName.startsWith("Windows") && !host.isAnyLocalAddress() && !accepts(address)) {
+                    continue;
+                }
                 java.net.BindException inUse = new java.net.BindException("Port " + address.getPort()
                         + " is already served by a listener on " + other + " or every address");
                 inUse.initCause(e);
@@ -440,6 +446,31 @@ public final class McpHttpServer {
                 // The probe could not ask; the real bind still decides.
                 Msg.debug(McpHttpServer.class, "Could not probe " + other + ":" + address.getPort() + ": " + e);
             }
+        }
+    }
+
+    /** Whether a listener accepts connections on {@code address}; the connection closes at once. */
+    private static boolean accepts(InetSocketAddress address) {
+        try (var client = new java.net.Socket(java.net.Proxy.NO_PROXY)) {
+            // Windows retries a refused connection for about two seconds; a listener answers at once.
+            client.connect(address, 500);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Test seam: binds an address briefly, throwing {@code BindException} when it is refused. */
+    interface BindProbe {
+        void bind(String host, int port) throws IOException;
+    }
+
+    private static void probeBind(String host, int port) throws IOException {
+        var family = host.contains(":") ? java.net.StandardProtocolFamily.INET6
+                : java.net.StandardProtocolFamily.INET;
+        try (var probe = java.nio.channels.SocketChannel.open(family)) {
+            probe.setOption(java.net.StandardSocketOptions.SO_REUSEADDR, true);
+            probe.bind(new InetSocketAddress(host, port));
         }
     }
 
