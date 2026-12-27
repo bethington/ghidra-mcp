@@ -48,10 +48,11 @@ POST /recreate_struct
 
 - **An existing structure is rewritten in place**, so every type that embeds it or points at it keeps using it. Before #722 it was deleted and re-added, and Ghidra answers a delete by turning every dependent field into `-BAD-` with a `Type '…' was deleted` comment.
 - A 1-byte placeholder (typically `/Demangler`) is replaced without `force` while `replace_placeholder` is true (the default). A full-sized structure needs `force=true`.
-- An embedded copy that has no room to grow (the field after it is in the way) keeps its old length; the response lists each one under `warnings`. Make room in the parent, then set the field's type again with `modify_struct_field`.
+- An embedded copy that has no room to grow (the field after it is in the way) keeps its old length, also when it is several levels up; the response lists each one under `warnings`. Make room in the parent, then set the field's type again with `modify_struct_field`.
+- Packing and minimum alignment are kept. If a packed structure cannot give the offsets or size you ask for, packing is turned off, the alignment is kept, and `warnings` says so.
 - `category_path` (or `category`) limits the lookup to that category, and is where a new structure is created. Without it the name is matched in any category and a new structure goes in the root.
 - `description` replaces the description; leave it out to keep the existing one.
-- An existing type of another kind (union, typedef, enum) cannot be rewritten as a structure: it is deleted and replaced, which breaks what used it. That takes `force=true`, unless it is a 1-byte placeholder.
+- An existing type of another kind (union, typedef, enum) cannot be rewritten as a structure: it is deleted and replaced, under the same name and category, which breaks what used it. That takes `force=true`, unless it is a 1-byte placeholder.
 - If any field fails to resolve, nothing changes.
 
 Use when `resize_struct` cannot apply or you are rebuilding from `get_struct_layout` output.

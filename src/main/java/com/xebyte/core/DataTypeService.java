@@ -1474,7 +1474,7 @@ public class DataTypeService {
                         + "). Use resize_struct, replace_placeholder for 1-byte stubs, or force=true.");
             }
             if (!(existing instanceof Structure)) {
-                return recreateByDeleting(existing, name, fieldsJson, size, program, categoryPath, description);
+                return recreateByDeleting(existing, fieldsJson, size, program, description);
             }
         }
 
@@ -1492,9 +1492,12 @@ public class DataTypeService {
             return threadingStrategy.executeWrite(program, "Recreate structure: " + name, () -> {
                 Structure struct;
                 String mode;
+                List<String> warnings = new ArrayList<>();
                 if (target != null) {
                     struct = target;
-                    StructureDataType replacement = buildStructure(dtm, target.getCategoryPath(), name, prepared);
+                    StructureDataType replacement = keepPackingAndAlignment(target,
+                        buildStructure(dtm, target.getCategoryPath(), target.getName(), prepared),
+                        prepared.hasOffsets(), size, warnings);
                     // replaceWith copies the description too; an empty one would erase it.
                     replacement.setDescription(target.getDescription());
                     struct.replaceWith(replacement);
@@ -1518,7 +1521,7 @@ public class DataTypeService {
                 extras.put("field_count", prepared.fields().size());
                 extras.put("size", struct.getLength());
                 extras.put("mode", mode);
-                List<String> warnings = truncatedEmbeddings(struct);
+                warnings.addAll(truncatedEmbeddings(struct));
                 if (!warnings.isEmpty()) extras.put("warnings", warnings);
                 return Response.success((target != null ? "Replaced the fields of '" : "Created structure '")
                         + struct.getPathName() + "' (" + prepared.fields().size() + " fields, "
@@ -1539,10 +1542,56 @@ public class DataTypeService {
     }
 
     /**
-     * Fields, in any composite, that hold {@code struct} by value (directly or as an
-     * array element) and could not be resized to its new length. Ghidra keeps such a
-     * component at its old length rather than overwrite the field after it, so the
-     * embedded copy is silently truncated unless someone says so.
+     * Give {@code replacement} the packing and minimum alignment of {@code target}, the
+     * structure it is about to replace. {@link Structure#replaceWith} copies both from
+     * the replacement, and a new structure has neither, so without this a packed
+     * structure lost its padding and moved inside every packed structure holding it.
+     *
+     * <p>Packing decides offsets and size by itself. Where that contradicts an offset or
+     * size the caller asked for, the request wins: packing goes off, the alignment the
+     * packed structure would have had is kept, and a warning says so.
+     */
+    private static StructureDataType keepPackingAndAlignment(Structure target, StructureDataType replacement,
+            boolean offsetsRequested, int size, List<String> warnings) {
+        StructureDataType kept = (StructureDataType) replacement.copy(replacement.getDataTypeManager());
+        // Packing first: switching it on or off resets the alignment.
+        if (target.hasExplicitPackingValue()) {
+            kept.setExplicitPackingValue(target.getExplicitPackingValue());
+        } else {
+            kept.setPackingEnabled(target.isPackingEnabled());
+        }
+        if (target.isMachineAligned()) {
+            kept.setToMachineAligned();
+        } else if (target.hasExplicitMinimumAlignment()) {
+            kept.setExplicitMinimumAlignment(target.getExplicitMinimumAlignment());
+        }
+        if (!target.isPackingEnabled()) return kept;
+
+        boolean offsetsKept = !offsetsRequested || sameOffsets(kept, replacement);
+        if (offsetsKept && (size <= 0 || size == kept.getLength())) return kept;
+
+        int alignment = kept.getAlignment();
+        StructureDataType unpacked = offsetsKept ? kept : replacement;
+        unpacked.setPackingEnabled(false);
+        unpacked.setExplicitMinimumAlignment(alignment);
+        warnings.add(target.getPathName() + " was packed; packing is now off because it would not give the "
+                + (offsetsKept ? "size" : "offsets") + " asked for. Its alignment is kept at " + alignment + ".");
+        return unpacked;
+    }
+
+    private static boolean sameOffsets(Structure a, Structure b) {
+        return Arrays.equals(
+            Arrays.stream(a.getDefinedComponents()).mapToInt(DataTypeComponent::getOffset).toArray(),
+            Arrays.stream(b.getDefinedComponents()).mapToInt(DataTypeComponent::getOffset).toArray());
+    }
+
+    /**
+     * Fields, in any composite, that hold {@code struct} by value (directly, as an array
+     * element, or inside another composite) and could not be resized to the new length of
+     * what they hold. Ghidra keeps such a component at its old length rather than
+     * overwrite the field after it, so the embedded copy is silently truncated unless
+     * someone says so. Growing {@code struct} can grow its parents, so the field that ran
+     * out of room may be several levels up.
      */
     private static List<String> truncatedEmbeddings(Structure struct) {
         List<String> warnings = new ArrayList<>();
@@ -1553,11 +1602,12 @@ public class DataTypeService {
         Set<Composite> users = new LinkedHashSet<>();
         while (!pending.isEmpty()) {
             for (DataType parent : pending.remove().getParents()) {
-                if (parent instanceof Array || parent instanceof TypeDef) {
-                    if (carriers.add(parent)) pending.add(parent);
-                } else if (parent instanceof Composite composite) {
+                if (parent instanceof Composite composite) {
                     users.add(composite);
+                } else if (!(parent instanceof Array || parent instanceof TypeDef)) {
+                    continue; // a pointer or function signature does not hold it by value
                 }
+                if (carriers.add(parent)) pending.add(parent);
             }
         }
         for (Composite user : users) {
@@ -1577,70 +1627,43 @@ public class DataTypeService {
 
     /**
      * The delete-then-create path, kept for an existing type that is not a structure
-     * and so cannot be rewritten in place. The two steps are separate transactions, so
-     * a failed create restores the deleted original.
+     * and so cannot be rewritten in place. The structure takes the existing type's own
+     * name and category, whether the caller found it by name or by path. Both steps are
+     * one transaction, so a failure rolls the delete back, users of the type included.
      */
-    private Response recreateByDeleting(DataType existing, String name, String fieldsJson, int size,
-            Program program, String categoryPath, String description) {
+    private Response recreateByDeleting(DataType existing, String fieldsJson, int size,
+            Program program, String description) {
         DataTypeManager dtm = program.getDataTypeManager();
-        DataType originalBackup = existing.copy(dtm);
-        if (existing.getLength() <= 1) {
-            StringBuilder stubMsg = new StringBuilder();
-            if (!deletePlaceholderType(program, existing, name, stubMsg)) {
-                return Response.err("Could not remove placeholder before recreate: " + stubMsg);
-            }
-        } else {
-            try {
-                threadingStrategy.executeWrite(program, "Recreate struct delete", () -> {
-                    if (dtm.remove(existing)) {
-                        return null;
-                    }
-                    throw new Refusal("Could not delete '" + name + "' (may be in use)");
-                });
-            } catch (Refusal r) {
-                return Response.err(r.getMessage());
-            } catch (Exception e) {
-                return ServiceUtils.fail("Delete before recreate", e);
-            }
-        }
-
-        Response created = createStruct(name, fieldsJson, false, program, categoryPath, description);
-        if (!(created instanceof Response.Err)) {
-            String path = category(categoryPath).getPath();
-            path = (path.endsWith("/") ? path : path + "/") + name;
-            if (size > 0) {
-                Response resized = resizeStruct(path, size, true, true, program);
-                if (resized instanceof Response.Err err) {
-                    return Response.err("Created struct but post-create resize failed: " + err.message());
-                }
-            }
-            // Same shape as the in-place path, so a caller reads one response whichever ran.
-            DataType made = dtm.getDataType(path);
-            Map<String, Object> extras = new LinkedHashMap<>();
-            extras.put("name", name);
-            extras.put("path", made.getPathName());
-            extras.put("category", made.getCategoryPath().getPath());
-            extras.put("field_count", ((Structure) made).getNumDefinedComponents());
-            extras.put("size", made.getLength());
-            extras.put("mode", "deleted_and_created");
-            return Response.success("Deleted " + originalBackup.getPathName() + " (not a structure) and created '"
-                    + made.getPathName() + "' (" + made.getLength() + " bytes)", extras);
-        }
-
-        // Restore the original we deleted so the operation is net-zero rather than destructive.
-        String createErr = ((Response.Err) created).message();
+        String name = existing.getName();
+        String path = existing.getPathName();
+        CategoryPath home = existing.getCategoryPath();
         try {
-            threadingStrategy.executeWrite(program, "Restore struct after failed recreate", () -> {
-                dtm.addDataType(originalBackup, null);
-                return null;
+            return threadingStrategy.executeWrite(program, "Recreate structure: " + name, () -> {
+                if (!dtm.remove(existing)) {
+                    throw new Refusal("could not delete it (may be in use)");
+                }
+                // Resolved after the delete, so no field can refer to the deleted type.
+                PreparedFields prepared = prepareStructFields(dtm, fieldsJson);
+                Structure made = (Structure) dtm.addDataType(buildStructure(dtm, home, name, prepared), null);
+                if (description != null && !description.isEmpty()) made.setDescription(description);
+                if (size > 0 && size != made.getLength()) {
+                    made.setLength(size);
+                }
+
+                // Same shape as the in-place path, so a caller reads one response whichever ran.
+                Map<String, Object> extras = new LinkedHashMap<>();
+                extras.put("name", name);
+                extras.put("path", made.getPathName());
+                extras.put("category", made.getCategoryPath().getPath());
+                extras.put("field_count", prepared.fields().size());
+                extras.put("size", made.getLength());
+                extras.put("mode", "deleted_and_created");
+                return Response.success("Deleted " + path + " (not a structure) and created '"
+                        + made.getPathName() + "' (" + made.getLength() + " bytes)", extras);
             });
-            return Response.err("recreate_struct failed to create '" + name
-                    + "'; the original type was restored unchanged. Cause: " + createErr);
         } catch (Exception e) {
-            return Response.err("recreate_struct failed to create '" + name
-                    + "' AND could not restore the original ("
-                    + originalBackup.getPathName() + "): " + e.getMessage()
-                    + ". Original create error: " + createErr);
+            return Response.err("recreate_struct failed; '" + path + "' is unchanged: "
+                    + ServiceUtils.failureMessage(e));
         }
     }
 

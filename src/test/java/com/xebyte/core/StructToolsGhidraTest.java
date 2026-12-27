@@ -254,6 +254,137 @@ public class StructToolsGhidraTest {
         assertEquals(16, struct("/ghidra-mcp/_ReproChild").getLength());
     }
 
+    /** Run a direct type edit in its own transaction. */
+    private void edit(Runnable change) {
+        int tx = program.startTransaction("edit");
+        try {
+            change.run();
+        } finally {
+            program.endTransaction(tx, true);
+        }
+    }
+
+    @Test public void recreateStructOverANonStructureAcceptsAPathAsTheName() throws Exception {
+        ok(call("/create_enum", Map.of("name", "E", "category", "/Types", "values", "{\"A\": 1}")));
+        JsonObject result = ok(call("/recreate_struct", Map.of("name", "/Types/E", "force", true,
+            "size", 16, "fields", "[{\"name\": \"a\", \"type\": \"int\"}]")));
+        assertTrue(dtm().getDataType("/Types/E") instanceof Structure);
+        assertEquals(16, struct("/Types/E").getLength());
+        assertEquals("/Types/E", result.get("path").getAsString());
+        for (DataType inRoot : dtm().getCategory(CategoryPath.ROOT).getDataTypes()) {
+            assertFalse("stray " + inRoot.getName(), inRoot instanceof Structure);
+        }
+    }
+
+    @Test public void recreateStructOverANonStructureStaysInItsCategory() throws Exception {
+        ok(call("/create_enum", Map.of("name", "E", "category", "/Types", "values", "{\"A\": 1}")));
+        ok(call("/recreate_struct", Map.of("name", "E", "force", true,
+            "fields", "[{\"name\": \"a\", \"type\": \"int\"}]")));
+        assertTrue(dtm().getDataType("/Types/E") instanceof Structure);
+        assertNull(dtm().getDataType("/E"));
+    }
+
+    @Test public void aFailedRecreateOverANonStructureLeavesItAndItsUsersAlone() throws Exception {
+        ok(call("/create_enum", Map.of("name", "E", "category", "/Types", "values", "{\"A\": 1}")));
+        ok(call("/create_struct", Map.of("name", "User", "fields", "[{\"name\": \"e\", \"type\": \"E\"}]")));
+        // E is gone by the time the new fields are resolved, so it cannot refer to itself.
+        for (String type : new String[] {"NoSuchType", "E"}) {
+            Response failed = call("/recreate_struct", Map.of("name", "/Types/E", "force", true,
+                "fields", "[{\"name\": \"a\", \"type\": \"" + type + "\"}]"));
+            assertTrue(failed.toJson(), failed instanceof Response.Err);
+            assertTrue(dtm().getDataType("/Types/E") instanceof ghidra.program.model.data.Enum);
+            assertEquals("E", struct("/User").getComponentAt(0).getDataType().getName());
+        }
+    }
+
+    @Test public void recreateStructWarnsAboutATruncatedCopyFurtherUp() throws Exception {
+        ok(call("/create_struct", Map.of("name", "Child", "fields", "[{\"name\": \"x\", \"type\": \"int\"}]")));
+        ok(call("/create_struct", Map.of("name", "Parent",
+            "fields", "[{\"name\": \"child\", \"type\": \"Child\", \"offset\": 0}]")));
+        ok(call("/create_struct", Map.of("name", "Grandparent",
+            "fields", "[{\"name\": \"parent\", \"type\": \"Parent\", \"offset\": 0},"
+                + " {\"name\": \"next\", \"type\": \"int\", \"offset\": 4}]")));
+        JsonObject result = ok(call("/recreate_struct", Map.of("name", "Child", "force", true,
+            "fields", "[{\"name\": \"x\", \"type\": \"int\"}, {\"name\": \"y\", \"type\": \"int\"}]")));
+        assertEquals("Parent had room", 8, struct("/Parent").getLength());
+        assertEquals("Grandparent did not", 4, struct("/Grandparent").getComponentAt(0).getLength());
+        assertTrue(result.toString(), result.has("warnings"));
+        assertEquals(1, result.getAsJsonArray("warnings").size());
+        assertTrue(result.toString(), result.get("warnings").toString().contains("/Grandparent"));
+    }
+
+    /** Child {char, int} packed, inside a packed Parent {char, Child}. */
+    private void createPackedPair() throws Exception {
+        ok(call("/create_struct", Map.of("name", "Child",
+            "fields", "[{\"name\": \"c\", \"type\": \"char\"}, {\"name\": \"x\", \"type\": \"int\"}]")));
+        edit(() -> struct("/Child").setPackingEnabled(true));
+        ok(call("/create_struct", Map.of("name", "Parent",
+            "fields", "[{\"name\": \"c\", \"type\": \"char\"}, {\"name\": \"child\", \"type\": \"Child\"}]")));
+        edit(() -> struct("/Parent").setPackingEnabled(true));
+        assertEquals(4, struct("/Parent").getDefinedComponents()[1].getOffset());
+    }
+
+    @Test public void recreateStructKeepsAPackedStructPacked() throws Exception {
+        createPackedPair();
+        for (String fields : new String[] {
+                "[{\"name\": \"c\", \"type\": \"char\"}, {\"name\": \"y\", \"type\": \"int\"}]",
+                "[{\"name\": \"c\", \"type\": \"char\", \"offset\": 0},"
+                    + " {\"name\": \"y\", \"type\": \"int\", \"offset\": 4}]"}) {
+            JsonObject result = ok(call("/recreate_struct", Map.of("name", "Child", "force", true, "fields", fields)));
+            assertTrue(struct("/Child").isPackingEnabled());
+            assertEquals(4, struct("/Child").getDefinedComponents()[1].getOffset());
+            assertEquals(8, struct("/Child").getLength());
+            assertEquals(4, struct("/Parent").getDefinedComponents()[1].getOffset());
+            assertFalse(result.toString(), result.has("warnings"));
+        }
+    }
+
+    @Test public void recreateStructKeepsExplicitPackingAndAlignment() throws Exception {
+        createPackedPair();
+        edit(() -> {
+            struct("/Child").setExplicitPackingValue(2);
+            struct("/Child").setExplicitMinimumAlignment(16);
+        });
+        ok(call("/recreate_struct", Map.of("name", "Child", "force", true,
+            "fields", "[{\"name\": \"c\", \"type\": \"char\"}, {\"name\": \"y\", \"type\": \"int\"}]")));
+        assertEquals(2, struct("/Child").getExplicitPackingValue());
+        assertEquals(16, struct("/Child").getExplicitMinimumAlignment());
+        assertEquals(2, struct("/Child").getDefinedComponents()[1].getOffset());
+        assertEquals(16, struct("/Parent").getDefinedComponents()[1].getOffset());
+    }
+
+    @Test public void recreateStructKeepsTheAlignmentOfAnUnpackedStruct() throws Exception {
+        createPackedPair();
+        edit(() -> {
+            struct("/Child").setPackingEnabled(false);
+            struct("/Child").setExplicitMinimumAlignment(8);
+        });
+        ok(call("/recreate_struct", Map.of("name", "Child", "force", true,
+            "fields", "[{\"name\": \"y\", \"type\": \"int\"}]")));
+        assertFalse(struct("/Child").isPackingEnabled());
+        assertEquals(4, struct("/Child").getLength());
+        assertEquals(8, struct("/Parent").getDefinedComponents()[1].getOffset());
+    }
+
+    @Test public void recreateStructTurnsPackingOffOnlyWhenTheRequestNeedsIt() throws Exception {
+        createPackedPair();
+        JsonObject moved = ok(call("/recreate_struct", Map.of("name", "Child", "force", true,
+            "fields", "[{\"name\": \"c\", \"type\": \"char\", \"offset\": 0},"
+                + " {\"name\": \"y\", \"type\": \"int\", \"offset\": 12}]")));
+        assertEquals("the requested offset wins", 12, struct("/Child").getDefinedComponents()[1].getOffset());
+        assertFalse(struct("/Child").isPackingEnabled());
+        assertTrue(moved.toString(), moved.get("warnings").toString().contains("packing"));
+        assertEquals("the parent's field stays put", 4, struct("/Parent").getDefinedComponents()[1].getOffset());
+
+        edit(() -> struct("/Child").setPackingEnabled(true));
+        JsonObject sized = ok(call("/recreate_struct", Map.of("name", "Child", "force", true, "size", 32,
+            "fields", "[{\"name\": \"c\", \"type\": \"char\"}, {\"name\": \"y\", \"type\": \"int\"}]")));
+        assertEquals("the requested size wins", 32, struct("/Child").getLength());
+        assertEquals(4, struct("/Child").getDefinedComponents()[1].getOffset());
+        assertTrue(sized.toString(), sized.get("warnings").toString().contains("packing"));
+        assertEquals(4, struct("/Parent").getDefinedComponents()[1].getOffset());
+    }
+
     // ---- #723 -----------------------------------------------------------------
 
     private void deleteChildLeavingBadFields() {
