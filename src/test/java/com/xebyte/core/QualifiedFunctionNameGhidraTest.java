@@ -55,8 +55,10 @@ public class QualifiedFunctionNameGhidraTest {
         provider.setCurrentProgram(program);
         provider.trackOpenProgram(program);
         endpoints = new LinkedHashMap<>();
-        FunctionService service = new FunctionService(provider, new DirectThreadingStrategy());
-        for (EndpointDef endpoint : new AnnotationScanner(provider, service).getEndpoints()) {
+        CoreServices core = CoreServices.build(provider, new DirectThreadingStrategy());
+        DocumentationApplyService documentation = new DocumentationApplyService(provider, core.function(),
+            core.comment(), core.symbolLabel(), core.analysis(), null);
+        for (EndpointDef endpoint : new AnnotationScanner(provider, core.function(), documentation).getEndpoints()) {
             endpoints.put(endpoint.path(), endpoint);
         }
     }
@@ -208,5 +210,21 @@ public class QualifiedFunctionNameGhidraTest {
         assertFalse(response, response.contains("\"error\""));
         assertNamed(0x1000, "Base::Hangar", "LoadHangarEntry");
         assertNamed(0x1010, "Base::Hangar", "UnloadHangarEntry");
+    }
+
+    // ---- the tools that rename through rename_function ----------------------------
+
+    @Test public void createFunctionOnAnExistingFunctionMovesItToo() throws Exception {
+        String response = endpoints.get("/create_function").handler().handle(Map.of(),
+            Map.of("address", "0x1000", "name", "Hangar::LoadHangarEntry")).toJson();
+        assertFalse(response, response.contains("\"error\""));
+        assertNamed(0x1000, "Hangar", "LoadHangarEntry");
+    }
+
+    @Test public void applyDocumentationMovesTheFunctionToo() throws Exception {
+        String response = endpoints.get("/apply_documentation").handler().handle(Map.of(),
+            Map.of("address", "0x1000", "name", "Hangar::LoadHangarEntry")).toJson();
+        assertNamed(0x1000, "Hangar", "LoadHangarEntry");
+        assertTrue(response, response.contains("\"errors\":[]"));
     }
 }
