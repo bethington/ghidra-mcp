@@ -421,6 +421,8 @@ public final class McpHttpServer {
      * JDK binds exclusively, and an exclusive wildcard bind is refused when <em>any</em>
      * address holds the port, such as a LAN address that leaves loopback free. So a refused
      * probe counts only when something accepts connections on {@code address} itself.
+     * Windows also lets an IPv4 address bind over a {@code [::]} listener that serves IPv4
+     * too, which is what Node opens by default; only a probe of {@code [::]} is refused.
      */
     static void requireNoOverlappingListener(InetSocketAddress address, String osName, BindProbe bindProbe)
             throws java.net.BindException {
@@ -429,13 +431,22 @@ public final class McpHttpServer {
                 || osName.startsWith("Linux")) {
             return;
         }
-        List<String> overlapping = host.isAnyLocalAddress() ? List.of("0.0.0.0", "127.0.0.1")
-                : host instanceof java.net.Inet6Address ? List.of("::") : List.of("0.0.0.0");
+        boolean windows = osName.startsWith("Windows");
+        List<String> overlapping = new java.util.ArrayList<>(
+                host.isAnyLocalAddress() ? List.of("0.0.0.0", "127.0.0.1")
+                : host instanceof java.net.Inet6Address ? List.of("::") : List.of("0.0.0.0"));
+        if (windows && host instanceof java.net.Inet4Address) {
+            overlapping.add("::");
+        }
+        InetSocketAddress served = host.isAnyLocalAddress()
+                ? new InetSocketAddress("127.0.0.1", address.getPort()) : address;
         for (String other : overlapping) {
             try {
                 bindProbe.bind(other, address.getPort());
             } catch (java.net.BindException e) {
-                if (osName.startsWith("Windows") && !host.isAnyLocalAddress() && !accepts(address)) {
+                // Refusing [::] says nothing about IPv4: the listener may be IPv6-only.
+                boolean conclusive = !windows || (host.isAnyLocalAddress() && !other.equals("::"));
+                if (!conclusive && !accepts(served)) {
                     continue;
                 }
                 java.net.BindException inUse = new java.net.BindException("Port " + address.getPort()

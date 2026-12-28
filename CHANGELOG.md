@@ -4,6 +4,16 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- On Windows the server no longer takes the loopback traffic of a process that listens on
+  `[::]` for IPv4 too, which is what Node opens by default. That port now counts as taken,
+  as one held on `0.0.0.0` already did.
+
+---
+
 ## v7.3.0 - 2026-12-27 — minor: split reused decompiler variables, crash recovery, and safer struct rewrites
 
 ### Added — split a reused decompiler variable
