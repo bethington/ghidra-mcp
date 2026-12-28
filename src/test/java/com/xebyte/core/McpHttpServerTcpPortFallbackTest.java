@@ -102,6 +102,34 @@ public class McpHttpServerTcpPortFallbackTest {
         }
     }
 
+    /**
+     * Node, among others, listens on {@code [::]} for IPv4 as well. Windows then allows a
+     * bind to {@code 0.0.0.0} and refuses only one to {@code [::]}. The JDK cannot open such
+     * a listener there, so the probe's answers are simulated.
+     */
+    @Test
+    public void onWindowsADualStackListenerCountsWhenOurAddressIsServed() throws IOException {
+        for (String ours : new String[] {"127.0.0.1", "0.0.0.0"}) {
+            try (ServerSocket other = listen("127.0.0.1")) {
+                assertThrows(ours, BindException.class, () -> McpHttpServer.requireNoOverlappingListener(
+                        new InetSocketAddress(ours, other.getLocalPort()), "Windows 11", ONLY_IPV6_REFUSED));
+            }
+        }
+    }
+
+    /** A listener on {@code [::1]}, or on {@code [::]} for IPv6 only, leaves IPv4 to us. */
+    @Test
+    public void onWindowsAnIpv6OnlyListenerDoesNotMakeThePortTaken() throws IOException {
+        int free;
+        try (ServerSocket socket = listen("127.0.0.1")) {
+            free = socket.getLocalPort();
+        }
+        for (String ours : new String[] {"127.0.0.1", "0.0.0.0"}) {
+            McpHttpServer.requireNoOverlappingListener(
+                    new InetSocketAddress(ours, free), "Windows 11", ONLY_IPV6_REFUSED);
+        }
+    }
+
     /** Our own wildcard bind really is refused there, whichever address holds the port. */
     @Test
     public void onWindowsARefusedProbeBlocksAWildcardBind() {
@@ -118,6 +146,12 @@ public class McpHttpServerTcpPortFallbackTest {
 
     private static final McpHttpServer.BindProbe REFUSED = (host, port) -> {
         throw new BindException("Address already in use: bind");
+    };
+
+    private static final McpHttpServer.BindProbe ONLY_IPV6_REFUSED = (host, port) -> {
+        if (host.contains(":")) {
+            throw new BindException("Address already in use: bind");
+        }
     };
 
     /** Connections the server closed linger in TIME_WAIT; they must not count as holding the port. */
@@ -153,9 +187,23 @@ public class McpHttpServerTcpPortFallbackTest {
             assertServes(bound);
             // The other process still receives its own loopback traffic.
             other.setSoTimeout(5000);
-            try (Socket client = new Socket(InetAddress.getByName("127.0.0.1"), held);
-                    Socket accepted = other.accept()) {
-                assertEquals(client.getLocalPort(), accepted.getPort());
+            try (Socket client = new Socket(InetAddress.getByName("127.0.0.1"), held)) {
+                assertAccepts(other, client);
+            }
+        }
+    }
+
+    /**
+     * {@code other} accepts {@code client}. On Windows the port check connects to the held
+     * port too, so its connections may be queued first.
+     */
+    private static void assertAccepts(ServerSocket other, Socket client) throws IOException {
+        while (true) {
+            // Times out, failing the test, when the client went to another listener.
+            try (Socket accepted = other.accept()) {
+                if (accepted.getPort() == client.getLocalPort()) {
+                    return;
+                }
             }
         }
     }
