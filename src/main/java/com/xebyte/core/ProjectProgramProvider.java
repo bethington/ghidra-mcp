@@ -2,6 +2,7 @@ package com.xebyte.core;
 
 import com.xebyte.core.tree.DecompTree;
 import com.xebyte.core.tree.TreeRegistry;
+import ghidra.framework.data.LinkHandler;
 import ghidra.framework.model.DomainFile;
 import ghidra.framework.model.DomainFolder;
 import ghidra.framework.model.Project;
@@ -257,6 +258,7 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
      *
      * @return the program, or null when there is no project or no such file
      * @throws AmbiguousProgramException when a filename matches several project files
+     * @throws UnsavedRecoveryException  when opening it would delete crash recovery files
      */
     public Program openFromProject(String nameOrPath) {
         DomainFile df = findDomainFile(nameOrPath);
@@ -265,6 +267,8 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
         }
         try {
             return openDomainFile(df);
+        } catch (UnsavedRecoveryException e) {
+            throw e;
         } catch (Exception e) {
             Msg.error(this, "Failed to open " + df.getPathname() + ": " + e.getMessage());
             return null;
@@ -327,23 +331,51 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
         }
     }
 
+    /** {@link #openDomainFile(DomainFile, boolean)}, refusing a file with edits to recover. */
+    public Program openDomainFile(DomainFile df) throws Exception {
+        return openDomainFile(df, false);
+    }
+
+    /**
+     * Whether a crash left unsaved edits to {@code df} in recovery files. False while it is
+     * open. A link is followed, because opening one opens (and recovers) its target.
+     */
+    public static boolean hasUnsavedRecovery(DomainFile df) {
+        DomainFile target = df.isLink()
+            ? LinkHandler.followInternalLinkage(df, status -> {}, null) : df;
+        return target != null && target.canRecover();
+    }
+
     /**
      * Open {@code df} into the cache: writable if possible, else read-only.
      *
+     * @param recoverUnsaved restore the edits a crash left in the file's recovery files, still
+     *                       unsaved. Without it such a file is refused, because Ghidra deletes
+     *                       those files on any other writable open (#741).
+     * @throws UnsavedRecoveryException when there are edits to recover and it was not asked to
      * @throws Exception the writable attempt's failure, when read-only fails too
      */
-    public Program openDomainFile(DomainFile df) throws Exception {
+    public Program openDomainFile(DomainFile df, boolean recoverUnsaved) throws Exception {
         String key = df.getPathname();
         Program cached = cache.get(key);
         if (cached != null && !cached.isClosed()) {
             touch(key);
             return cached;
         }
+        // Before the open, not in its catch: the read-only fallback would answer with the
+        // program as it was before the edits, and no sign that they exist.
+        boolean recovering = hasUnsavedRecovery(df);
+        if (recovering && !recoverUnsaved) {
+            throw new UnsavedRecoveryException(key);
+        }
         Program program;
         try {
             // Returns the SAME instance a CodeBrowser already has open, if any.
-            program = (Program) df.getDomainObject(consumer, okToUpgrade, false, monitor);
+            program = (Program) df.getDomainObject(consumer, okToUpgrade, recovering, monitor);
         } catch (Exception writable) {
+            if (recovering) {
+                throw writable;
+            }
             Msg.warn(this, "Opening " + key + " writable failed (" + writable.getMessage()
                 + "); trying read-only");
             try {
@@ -714,7 +746,7 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
         try {
             Program byPath = resolve(decompTree.domainPath());
             return byPath != null ? byPath : resolve(decompTree.programName());
-        } catch (AmbiguousProgramException e) {
+        } catch (AmbiguousProgramException | UnsavedRecoveryException e) {
             return null;
         }
     }

@@ -22,6 +22,10 @@ public class DatatypeMcpToolsEndpointsOfflineTest extends TestCase {
     static {
         EXPECTED.put("/adjust_pointer_offset",
             new Expected("POST", "function", "function_address", "variable_name", "base_type", "component_offset", "name", "program"));
+        EXPECTED.put("/split_variable",
+            new Expected("POST", "function", "function_address", "variable_name", "new_name", "instruction_address", "merge_group", "program"));
+        EXPECTED.put("/get_variable_instances",
+            new Expected("GET", "function", "function_address", "variable_name", "program"));
         EXPECTED.put("/set_function_this_type",
             new Expected("POST", "function", "function_address", "this_type", "program"));
         // set_local_variable_type / set_parameter_type / set_decompiler_variable_type
@@ -31,7 +35,8 @@ public class DatatypeMcpToolsEndpointsOfflineTest extends TestCase {
         EXPECTED.put("/resolve_duplicate_type",
             new Expected("POST", "datatype", "delete_demangler_stub", "program", "type_name"));
         EXPECTED.put("/create_struct",
-            new Expected("POST", "datatype", "category_path", "fields", "name", "program", "replace_placeholder"));
+            new Expected("POST", "datatype", "category_path", "description", "fields", "name", "program",
+                "replace_placeholder"));
         EXPECTED.put("/set_comment",
             new Expected("POST", "comment", "address", "comment", "type", "program", "struct_name"));
         EXPECTED.put("/delete_data_type",
@@ -39,7 +44,8 @@ public class DatatypeMcpToolsEndpointsOfflineTest extends TestCase {
         EXPECTED.put("/resize_struct",
             new Expected("POST", "datatype", "force", "name", "new_size", "preserve_fields", "program"));
         EXPECTED.put("/recreate_struct",
-            new Expected("POST", "datatype", "fields", "force", "name", "program", "replace_placeholder", "size"));
+            new Expected("POST", "datatype", "category_path", "description", "fields", "force", "name",
+                "program", "replace_placeholder", "size"));
     }
 
     private AnnotationScanner scanner;
