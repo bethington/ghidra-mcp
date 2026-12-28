@@ -8,13 +8,14 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Fixed
 
+- On Windows the server no longer takes the loopback traffic of a process that listens on
+  `[::]` for IPv4 too, which is what Node opens by default. That port now counts as taken,
+  as one held on `0.0.0.0` already did.
 - `get_struct_layout` now includes each struct field's `comment` when set, matching `get_type_size` (#724).
 - The TCP listener now moves to the next port when another process already listens on
   that port on every address (`*:8089`). On macOS the bind to `127.0.0.1` succeeded
   anyway, so the server silently took the other process's loopback traffic. With an
   exact port (the headless server) it now reports the port as taken instead.
-  On Windows the same happened with a listener on `[::]` that also serves IPv4, which is
-  what Node opens by default; that port is now skipped too.
 - Opening a program no longer deletes the recovery files a Ghidra crash left behind (#741).
   `open_program`, and any tool that opens a program on demand, now refuses a program with unsaved
   changes to recover and says how to keep them. `open_program` gains `recover_unsaved`, which
