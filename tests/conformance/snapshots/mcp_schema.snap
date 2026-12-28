@@ -6542,7 +6542,7 @@
             "oldName"
           ],
           "default": "",
-          "description": "Function name or address to rename. Address accepts 0x<hex> or <space>:<hex> (e.g., mem:1000, code:ff00); a plain name resolves by exact function name.",
+          "description": "Function name or address to rename. Address accepts 0x<hex> or <space>:<hex> (e.g., mem:1000, code:ff00); a plain name resolves by exact function name, and Class::Method by its namespaces.",
           "name": "old_name",
           "required": false,
           "source": "body",
@@ -6550,7 +6550,7 @@
         },
         {
           "default": "",
-          "description": "New function name in PascalCase, verb first: GetPlayerHealth, not get_player_health and not PlayerHealth. An UPPERCASE module prefix is allowed and validated separately (MODULE_GetValue). The quality gate rejects a vague verb carrying fewer than two specifier tokens (ProcessData), a single-token name (Get), a weak-noun-only name (GetInfo). Token-subset similarity to another function within the same module prefix produces only an advisory warning, never a rejection. strict_mode=warn downgrades naming-quality rejections to warnings.",
+          "description": "New function name in PascalCase, verb first: GetPlayerHealth, not get_player_health and not PlayerHealth. An UPPERCASE module prefix is allowed and validated separately (MODULE_GetValue). The quality gate rejects a vague verb carrying fewer than two specifier tokens (ProcessData), a single-token name (Get), a weak-noun-only name (GetInfo). Token-subset similarity to another function within the same module prefix produces only an advisory warning, never a rejection. strict_mode=warn downgrades naming-quality rejections to warnings. A qualified name (Namespace::Class::Method) is the full path: missing namespaces are created and the function moves there. A plain name keeps the function in its namespace; Global::Method moves it out.",
           "name": "new_name",
           "required": false,
           "source": "body",
