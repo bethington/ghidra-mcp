@@ -1,6 +1,7 @@
 # Ghidra MCP Server
 
 [![MCP Toplist](https://mcptoplist.com/badge/glama%2Fbethington%2Fghidra-mcp.svg)](https://mcptoplist.com/server/glama%2Fbethington%2Fghidra-mcp)
+<a href="https://news.ycombinator.com/item?id=46882389"><img src="https://hackergit.org/badge/bethington/ghidra-mcp.svg?style=rank&amp;rank=day" alt="Hacker News: #1 Repo of the Day, Feb 4, 2026" width="250" height="55"></a>
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/bethington/ghidra-mcp/tests.yml?branch=main&style=for-the-badge&label=Tests&logo=github-actions&logoColor=white)](https://github.com/bethington/ghidra-mcp/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/bethington/ghidra-mcp?style=for-the-badge&logo=github&logoColor=white&color=blue)](https://github.com/bethington/ghidra-mcp/releases/latest)
@@ -46,13 +47,13 @@ bridge (`ghidra_mcp_bridge-<version>-py3-none-any.whl`).
 
    ```bash
    curl http://127.0.0.1:8089/check_connection
-   # {"status": "ok", "server_kind": "gui", "version": "7.2.0"}
+   # {"status": "ok", "server_kind": "gui", "version": "7.3.0"}
    ```
 
 4. **Install the bridge** (copy the wheel's link from the same release page):
 
    ```bash
-   uv tool install https://github.com/bethington/ghidra-mcp/releases/download/v7.2.0/ghidra_mcp_bridge-7.2.0-py3-none-any.whl
+   uv tool install https://github.com/bethington/ghidra-mcp/releases/download/v7.3.0/ghidra_mcp_bridge-7.3.0-py3-none-any.whl
    ```
 
 5. **Point your MCP client at it**, using the absolute path (`which
@@ -717,7 +718,7 @@ Screenshots of every step: [docs/INSTALL_GUI.md](docs/INSTALL_GUI.md).
 ```bash
 # Quick health check
 curl http://127.0.0.1:8089/check_connection
-# Expected: {"status": "ok", "server_kind": "gui", "version": "7.2.0", "program": "<name>"}
+# Expected: {"status": "ok", "server_kind": "gui", "version": "7.3.0", "program": "<name>"}
 # ("program" appears only while a program is current)
 
 # Fuller health: build details, uptime, open program count, HTTP pool, memory
@@ -1148,13 +1149,13 @@ Available on the standalone headless server (`GhidraMCPHeadlessServer`).
 - `find_data_types` - Find data types by name or path pattern, category and kind, one record per type (name, kind, category, size, path)
 - `find_type_users` - Functions whose decompilation references a data type (or one of its fields)
 - `get_enum_values` - Get enumeration values
-- `get_struct_layout` - Get structure layout
+- `get_struct_layout` - Get a structure's path, size, description and fields (offset, size, type, name, and comment when the field has one)
 - `get_type_size` - Get data type size and info
 - `get_valid_data_types` - Get valid data type names
 - `import_data_types` - Import data types from GDT
 - `modify_struct_field` - Modify a field in a structure: retype it (new_type, which also embeds a struct by value, e.g
 - `move_data_type_to_category` - Move data type to category
-- `recreate_struct` - Replace a structure in one step: optionally remove an existing same-named type, then create with fields JSON (same shape as create_struct)
+- `recreate_struct` - Replace a structure's fields in one step (fields shape as create_struct)
 - `remove_struct_field` - Remove struct field
 - `rename_data_type` - Rename a data type (struct, union, enum, typedef) in place, preserving existing applications of it
 - `resize_struct` - Grow or shrink an existing structure by total byte size
@@ -1535,7 +1536,7 @@ docker compose up -d --build
 
 # Test connection (/check_connection and /mcp/health need no token)
 curl http://localhost:8089/check_connection
-# {"status": "ok", "server_kind": "headless", "version": "7.2.0"}
+# {"status": "ok", "server_kind": "headless", "version": "7.3.0"}
 ```
 
 This starts the headless server on `:8089` and the MCP bridge on `:8081`
@@ -1611,7 +1612,7 @@ This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENS
 
 | Metric | Value |
 | -------- | ------- |
-| **Version** | 7.2.0 |
+| **Version** | 7.3.0 |
 | **MCP Tools** | 230 catalog entries (229 agent-visible tools) |
 | **GUI Endpoints** | 226 (GhidraMCPPlugin) |
 | **Headless Endpoints** | 211 (GhidraMCPHeadlessServer) |

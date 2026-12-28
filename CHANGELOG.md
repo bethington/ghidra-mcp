@@ -25,9 +25,60 @@ Complete version history for the Ghidra MCP Server project.
   `decompiled_code`.
 - Thanks to @x42en for the proposal and the design.
 
+---
+
+## v7.3.0 - 2026-12-27 — minor: split reused decompiler variables, crash recovery, and safer struct rewrites
+
+### Added — split a reused decompiler variable
+
+- `split_variable` and `get_variable_instances` add the decompiler's "Split Out As New
+  Variable". When the decompiler reuses one name for unrelated values (several merge groups of
+  one variable), `get_variable_instances` lists each group with the instructions that define
+  and use it, and `split_variable` gives the chosen group its own named, type-locked variable,
+  addressed by `instruction_address` and/or `merge_group`. Ghidra's in-memory split alone does
+  not persist, so every split is re-decompiled inside the same transaction and refused (and
+  rolled back) unless the stored variable still covers exactly the values captured from the
+  unsplit decompile. Both tools are in GUI and headless mode.
+
+### Added — unsaved edits survive a Ghidra crash (#741, #743)
+
+- Opening a program no longer deletes the recovery files a Ghidra crash left behind.
+  `open_program` gains `recover_unsaved`, which restores the edits without saving them:
+  `save_program` keeps them, `close_program` with `save=false` discards them.
+- **Behaviour change:** `open_program`, and any tool that opens a program on demand, now
+  refuses a program with unsaved changes to recover and says how to keep them. Such a call
+  used to succeed and lose the edits.
+- Not covered: 16 scripts in `ghidra_scripts/` open other project files themselves and can
+  still delete their recovery files.
+
+### Added — struct and type tools accept `category` and `description` (#721, #726)
+
+- `category` is an alias of `category_path` on `create_struct`, `create_enum`, `create_union`,
+  `create_function_signature`, `recreate_struct`, `create_data_type_category` and
+  `move_data_type_to_category`. It used to be ignored, so the type landed in `/`.
+- `recreate_struct` gains `category_path`, which limits the lookup to that category and creates
+  a new struct there. `create_struct` and `recreate_struct` accept `description`.
+- Both responses report the resulting `path` and `category`; `recreate_struct` also reports
+  `mode`: `replaced_in_place`, `created` or `deleted_and_created`.
+
 ### Fixed
 
-- `get_struct_layout` now includes each struct field's `comment` when set, matching `get_type_size` (#724).
+- `recreate_struct` rewrites an existing struct in place, so types that embed it or point to it
+  keep their fields instead of turning into `-BAD-`. An embedded copy that has no room to grow
+  is listed under `warnings` (#722, #726).
+- `modify_struct_field` with `new_type` removes Ghidra's stale "Type 'X' was deleted" marker and
+  keeps the rest of the comment (#723, #726).
+- `get_struct_layout` includes each field's `comment` when set, matching `get_type_size` (#724,
+  #725), and the struct's `path` and `category` (#726).
+- The TCP listener now moves to the next port when another process already listens on
+  that port on every address (`*:8089`). On macOS the bind to `127.0.0.1` succeeded
+  anyway, so the server silently took the other process's loopback traffic. With an
+  exact port (the headless server) it now reports the port as taken instead (#744).
+
+### Repository
+
+- 159 files stored with CRLF line endings are normalised to LF. A branch cut before this
+  release merges with `git merge -X renormalize` (#735).
 
 ---
 
@@ -86,17 +137,6 @@ Complete version history for the Ghidra MCP Server project.
   default test heap; a flaky decompilation-tree teardown is fixed (#717).
 - Install steps and stale version pins corrected (#690); the change-to-tests
   table moved to `CODING_STANDARDS.md` (#708).
-
-### Added — split a reused decompiler variable
-
-- `split_variable` and `get_variable_instances` add the decompiler's "Split Out As New
-  Variable". When the decompiler reuses one name for unrelated values (several merge groups of
-  one variable), `get_variable_instances` lists each group with the instructions that define
-  and use it, and `split_variable` gives the chosen group its own named, type-locked variable,
-  addressed by `instruction_address` and/or `merge_group`. Ghidra's in-memory split alone does
-  not persist, so every split is re-decompiled inside the same transaction and refused (and
-  rolled back) unless the stored variable still covers exactly the values captured from the
-  unsplit decompile. Both tools are in GUI and headless mode.
 
 ### Changed — type editing preserves layouts and references
 
