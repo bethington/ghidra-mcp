@@ -1382,7 +1382,7 @@ def _find_benchmark_function(repo_root: Path, mcp_url: str, *, require_variable:
 def run_benchmark_read_test(repo_root: Path, mcp_url: str) -> None:
     address = _find_benchmark_function(repo_root, mcp_url)
     read_calls = [
-        ("/list_open_programs", {"program": DEFAULT_BENCHMARK_PROGRAM}),
+        ("/list_open_programs", None),
         ("/find_data_types", {"program": DEFAULT_BENCHMARK_PROGRAM, "pattern": "int", "limit": 5}),
         ("/get_functions", {
             "program": DEFAULT_BENCHMARK_PROGRAM,
