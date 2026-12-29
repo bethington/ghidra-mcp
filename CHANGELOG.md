@@ -31,7 +31,7 @@ Complete version history for the Ghidra MCP Server project.
   decompiled as `(*(code *)&DAT_00018d20)()`. `set_global`, `apply_data_type`,
   `apply_data_classification` and `clear_data` now refuse with `import_slot` and name the
   imports, `allow_evict` does not override that, and `merge_program_documentation` skips such
-  slots. A comment or a name on a slot is still accepted.
+  slots. A comment on a slot is still accepted.
 - `audit_global`, `audit_globals_in_function` and `analyze_global_completeness` report an import
   slot as `applicable: false`, `reason: import_slot`, instead of listing `untyped`,
   `name_missing_g_prefix` and `missing_plate_comment`, which asked for that write.
