@@ -265,7 +265,7 @@ public class QualifiedFunctionNameGhidraTest {
         response = call("/batch_rename_function_components", Map.of("function", "0x1000", "function_name", "Tower::"));
         assertTrue(response, response.contains("Incomplete qualified name"));
         assertNamed(0x1000, "Hangar", "LoadHangarEntry");
-        response = call("/batch_rename_function_components", Map.of("function", "0x1000", "return_type", "int"));
+        response = call("/batch_rename_function_components", Map.of("function", "0x1000", "function_name", ""));
         assertTrue(response, response.contains("\"function_renamed\":false"));
     }
 

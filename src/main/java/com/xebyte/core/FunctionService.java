@@ -1063,9 +1063,9 @@ Map<String, Object> out = new LinkedHashMap<>();
                                + "address is unambiguous.") Function func,
             @Param(value = "prototype", source = ParamSource.BODY,
                    description = "Full C signature as one string, e.g. "
-                               + "int __fastcall Foo(int nCount, char *pszName). The NAME in it is parsed "
-                               + "and then discarded — it does NOT rename the function, call rename_function "
-                               + "for that. A calling convention written here is only recognised before the "
+                               + "int __fastcall Foo(int nCount, char *pszName). The NAME in it is only "
+                               + "used for a function still called FUN_<address>; to rename any other, call "
+                               + "rename_function. A calling convention written here is only recognised before the "
                                + "first '(', so one inside a callback parameter type survives "
                                + "untouched.") String prototype,
             @Param(value = "calling_convention", source = ParamSource.BODY, defaultValue = "",
