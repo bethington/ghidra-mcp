@@ -48,6 +48,10 @@ Complete version history for the Ghidra MCP Server project.
   not checked out, and only the Ghidra log said "Unsaved changes LOST". Such a program now
   stays open, above the cap if need be, with a warning in the log. `close_program` with
   `save=false` still discards the edits.
+- **Behaviour change:** on the headless server, `close_project`, and `open_project` or
+  `create_project` while a project is open, now refuse when an open program has edits that
+  cannot be saved, and name it. They used to close the project, lose the edits and report
+  success. To discard the edits, call `close_program` with `save=false` first.
 
 ---
 

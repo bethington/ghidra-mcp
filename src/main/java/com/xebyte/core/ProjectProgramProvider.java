@@ -492,6 +492,22 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
         lastAccessNanos.clear();
     }
 
+    /**
+     * Save every program held here, so that {@link #releaseAll} loses nothing.
+     *
+     * @return the paths whose edits could not be saved, sorted; empty when it is safe
+     */
+    protected List<String> saveAllForRelease() {
+        List<String> unsaved = new ArrayList<>();
+        for (Map.Entry<String, Program> e : cache.entrySet()) {
+            if (!savedForRelease(e.getValue())) {
+                unsaved.add(e.getKey());
+            }
+        }
+        Collections.sort(unsaved);
+        return unsaved;
+    }
+
     private void release(String key, Program program, boolean save) {
         try {
             if (save && !ProgramSaves.saveIfChanged(program, monitor)) {
@@ -717,7 +733,7 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
             // Saved while still cached: a request for it meanwhile must find this program,
             // not open a second copy of the file.
             Long lastAccess = lastAccessNanos.get(victim);
-            if (!savedForEviction(p)) {
+            if (!savedForRelease(p)) {
                 protectedPrograms.add(p); // each pass protects or releases one, so this ends
                 unsaved.add(victim);
                 continue;
@@ -741,11 +757,11 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
     }
 
     /** Whether releasing {@code program} now loses nothing, saving its edits if it has any. */
-    private boolean savedForEviction(Program program) {
+    private boolean savedForRelease(Program program) {
         if (program.isClosed() || !program.isChanged()) {
             return true;
         }
-        // Not attempted where it must fail: this runs on every open while the program stays.
+        // Not attempted where it must fail: eviction asks on every open while it stays.
         return !ProgramSaves.hasNowhereToSave(program)
             && ProgramSaves.saveIfChanged(program, monitor);
     }

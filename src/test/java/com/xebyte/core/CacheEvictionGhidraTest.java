@@ -120,6 +120,27 @@ public class CacheEvictionGhidraTest {
         assertEquals("saved on the way out", comment(provider.getProgram("/p0")));
     }
 
+    /** Reopening the project that is already open closes it first, like opening any other. */
+    @Test
+    public void reopeningTheProjectRefusesOverAnEditedInMemoryCopy() throws Exception {
+        Program copy = (Program) provider.findDomainFile("/p0").getReadOnlyDomainObject(provider,
+            DomainFile.DEFAULT_VERSION, TaskMonitor.DUMMY);
+        provider.trackOpenProgram(copy);
+        comment(copy, "someone's edit");
+        HeadlessManagementService service = new HeadlessManagementService(provider, null);
+        String path = tmp.resolve("Eviction.gpr").toString();
+
+        Response refused = service.openProject(path);
+
+        assertTrue(refused.toJson(), refused instanceof Response.Err);
+        assertTrue(refused.toJson(), refused.toJson().contains("/p0"));
+        assertEquals("someone's edit", comment(copy));
+
+        provider.closeProgram(copy, false);
+        Response opened = service.openProject(path);
+        assertTrue(opened.toJson(), opened instanceof Response.Ok);
+    }
+
     private void openAllButTheFirst() {
         for (int i = 1; i < FILES; i++) {
             assertNotNull(provider.getProgram("/p" + i));
