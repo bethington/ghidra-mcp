@@ -42,9 +42,14 @@ Complete version history for the Ghidra MCP Server project.
   `name_missing_g_prefix` and `missing_plate_comment`, which asked for that write.
 - `merge_program_documentation` no longer deletes a named global in the target. An array or
   struct in the source that covered one, or a smaller type inside one, removed its type and data
-  and was counted as applied. Those items are now left out and listed in
-  `data_definitions_skipped` with what each would have destroyed, as are import slots, which were
-  skipped without a word. A dry run lists the same ones.
+  and was counted as applied. Source data over a function's code replaced its instructions the same
+  way. Those items are now left out and listed in `data_definitions_skipped` with what each would
+  have destroyed, as are import slots, which were skipped without a word.
+- `merge_program_documentation` no longer clears data and then fails to replace it, and an
+  `undefined` item in the source no longer replaces a type in the target.
+- `merge_program_documentation` with `dry_run=true` now runs the real merge and rolls it back, so
+  its counts and skips are the ones the real run gives. It refuses while another transaction is
+  open on the target, because its rollback would undo that one too.
 - A failed call now shows the reasons in its `errors` list, up to 1,500 characters.
   `set_variables` gives its reasons only there, so agents saw just "the server reported failure".
 

@@ -4,9 +4,12 @@ import ghidra.app.decompiler.DecompileResults;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.data.DataType;
+import ghidra.program.model.data.DataTypeInstance;
 import ghidra.program.model.data.StringDataType;
+import ghidra.program.model.data.Undefined;
 import ghidra.program.model.lang.OperandType;
 import ghidra.program.model.listing.*;
+import ghidra.program.model.mem.MemoryBufferImpl;
 import ghidra.program.model.scalar.Scalar;
 import ghidra.program.model.symbol.*;
 import ghidra.util.Msg;
@@ -801,7 +804,9 @@ public class DocumentationHashService {
         };
         for (String k : keys) c.put(k, new int[2]);
 
-        final Map<Address, Map<String, Object>> dataSkips = new LinkedHashMap<>();
+        final List<Map<String, Object>> dataSkips = new ArrayList<>();
+        // Addresses whose first real name came from this merge, so it is not the target's to lose.
+        final Set<Address> namedHere = new HashSet<>();
 
         record MergeOutcome(int errors, String errorMsg) {}
 
@@ -810,9 +815,6 @@ public class DocumentationHashService {
             int errors = 0;
             String errorMsg = null;
             try {
-                // Before the first write, so a dry run and a real run see the same target.
-                dataSkips.putAll(dataMergeWouldDestroy(source, target));
-
                 // ----- 1. Standalone data types (must precede signature/data def merges) -----
                 ghidra.program.model.data.DataTypeManager srcDtm = source.getDataTypeManager();
                 ghidra.program.model.data.DataTypeManager tgtDtm = target.getDataTypeManager();
@@ -823,12 +825,10 @@ public class DocumentationHashService {
                     ghidra.program.model.data.DataType existing = tgtDtm.getDataType(srcDt.getDataTypePath());
                     if (existing != null && existing.isEquivalent(srcDt)) continue;
                     int[] cc = c.get("data_types"); cc[0]++;
-                    if (!dryRun) {
-                        try {
-                            tgtDtm.resolve(srcDt, ghidra.program.model.data.DataTypeConflictHandler.REPLACE_HANDLER);
-                            cc[1]++;
-                        } catch (Throwable t) { errors++; }
-                    } else { cc[1]++; }
+                    try {
+                        tgtDtm.resolve(srcDt, ghidra.program.model.data.DataTypeConflictHandler.REPLACE_HANDLER);
+                        cc[1]++;
+                    } catch (Throwable t) { errors++; }
                 }
 
                 // ----- 2. Functions: name, signature, plate, calling conv, no-return, tags, locals -----
@@ -843,10 +843,8 @@ public class DocumentationHashService {
                     String srcFnName = srcFn.getName();
                     if (!isDefaultSymbolName(srcFnName) && !srcFnName.equals(tgtFn.getName())) {
                         int[] cc = c.get("function_names"); cc[0]++;
-                        if (!dryRun) {
-                            try { tgtFn.setName(srcFnName, SourceType.USER_DEFINED); cc[1]++; }
-                            catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try { tgtFn.setName(srcFnName, SourceType.USER_DEFINED); cc[1]++; }
+                        catch (Exception e) { errors++; }
                     }
 
                     // Signature (params + return)
@@ -855,12 +853,10 @@ public class DocumentationHashService {
                         String tgtProto = tgtFn.getPrototypeString(true, false);
                         if (!srcProto.equals(tgtProto)) {
                             int[] cc = c.get("function_signatures"); cc[0]++;
-                            if (!dryRun) {
-                                try {
-                                    ghidra.program.util.FunctionUtility.updateFunction(tgtFn, srcFn);
-                                    cc[1]++;
-                                } catch (Throwable t) { errors++; }
-                            } else { cc[1]++; }
+                            try {
+                                ghidra.program.util.FunctionUtility.updateFunction(tgtFn, srcFn);
+                                cc[1]++;
+                            } catch (Throwable t) { errors++; }
                         }
                     } catch (Exception ignored) {}
 
@@ -869,10 +865,8 @@ public class DocumentationHashService {
                     if (srcPlate != null && !srcPlate.isEmpty()
                             && (tgtFn.getComment() == null || !tgtFn.getComment().equals(srcPlate))) {
                         int[] cc = c.get("function_plate_comments"); cc[0]++;
-                        if (!dryRun) {
-                            try { tgtFn.setComment(srcPlate); cc[1]++; }
-                            catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try { tgtFn.setComment(srcPlate); cc[1]++; }
+                        catch (Exception e) { errors++; }
                     }
 
                     // Calling convention
@@ -880,19 +874,15 @@ public class DocumentationHashService {
                     if (srcCc != null && !srcCc.isEmpty()
                             && !srcCc.equals(tgtFn.getCallingConventionName())) {
                         int[] cc = c.get("function_calling_conventions"); cc[0]++;
-                        if (!dryRun) {
-                            try { tgtFn.setCallingConvention(srcCc); cc[1]++; }
-                            catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try { tgtFn.setCallingConvention(srcCc); cc[1]++; }
+                        catch (Exception e) { errors++; }
                     }
 
                     // No-return flag
                     if (srcFn.hasNoReturn() != tgtFn.hasNoReturn()) {
                         int[] cc = c.get("function_no_return_flags"); cc[0]++;
-                        if (!dryRun) {
-                            try { tgtFn.setNoReturn(srcFn.hasNoReturn()); cc[1]++; }
-                            catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try { tgtFn.setNoReturn(srcFn.hasNoReturn()); cc[1]++; }
+                        catch (Exception e) { errors++; }
                     }
 
                     // Function tags
@@ -903,10 +893,8 @@ public class DocumentationHashService {
                     for (ghidra.program.model.listing.FunctionTag t : srcTags) {
                         if (tgtTagNames.contains(t.getName())) continue;
                         int[] cc = c.get("function_tags"); cc[0]++;
-                        if (!dryRun) {
-                            try { tgtFn.addTag(t.getName()); cc[1]++; }
-                            catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try { tgtFn.addTag(t.getName()); cc[1]++; }
+                        catch (Exception e) { errors++; }
                     }
 
                     // Function locals (named locals inside the body, not parameters)
@@ -930,13 +918,11 @@ public class DocumentationHashService {
                             && !srcVar.getDataType().isEquivalent(tgtVar.getDataType());
                         if (!nameDiffers && !typeDiffers) continue;
                         int[] cc = c.get("function_locals"); cc[0]++;
-                        if (!dryRun) {
-                            try {
-                                if (nameDiffers) tgtVar.setName(srcVar.getName(), SourceType.USER_DEFINED);
-                                if (typeDiffers) tgtVar.setDataType(srcVar.getDataType(), SourceType.USER_DEFINED);
-                                cc[1]++;
-                            } catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try {
+                            if (nameDiffers) tgtVar.setName(srcVar.getName(), SourceType.USER_DEFINED);
+                            if (typeDiffers) tgtVar.setDataType(srcVar.getDataType(), SourceType.USER_DEFINED);
+                            cc[1]++;
+                        } catch (Exception e) { errors++; }
                     }
                 }
 
@@ -961,10 +947,8 @@ public class DocumentationHashService {
                         if (tgtCmt != null && tgtCmt.equals(srcCmt)) continue;
                         String key = isData ? "data_item_comments" : "instruction_comments";
                         int[] cc = c.get(key); cc[0]++;
-                        if (!dryRun) {
-                            try { tgtListing.setComment(addr, ct, srcCmt); cc[1]++; }
-                            catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try { tgtListing.setComment(addr, ct, srcCmt); cc[1]++; }
+                        catch (Exception e) { errors++; }
                     }
                     // Plate comments at non-function addresses (handled separately above for functions)
                     if (cu instanceof ghidra.program.model.listing.Data) {
@@ -973,10 +957,8 @@ public class DocumentationHashService {
                             String tgtPlate = tgtListing.getComment(CodeUnit.PLATE_COMMENT, addr);
                             if (tgtPlate == null || !tgtPlate.equals(srcPlate)) {
                                 int[] cc = c.get("data_plate_comments"); cc[0]++;
-                                if (!dryRun) {
-                                    try { tgtListing.setComment(addr, CodeUnit.PLATE_COMMENT, srcPlate); cc[1]++; }
-                                    catch (Exception e) { errors++; }
-                                } else { cc[1]++; }
+                                try { tgtListing.setComment(addr, CodeUnit.PLATE_COMMENT, srcPlate); cc[1]++; }
+                                catch (Exception e) { errors++; }
                             }
                         }
                     }
@@ -999,7 +981,7 @@ public class DocumentationHashService {
                     // Resolve target namespace (create if missing)
                     ghidra.program.model.symbol.Namespace tgtNs;
                     try {
-                        tgtNs = resolveNamespace(target, srcSym.getParentNamespace(), dryRun);
+                        tgtNs = resolveNamespace(target, srcSym.getParentNamespace());
                     } catch (Exception e) { errors++; continue; }
 
                     // Check existence by (name, namespace) at this address
@@ -1013,12 +995,13 @@ public class DocumentationHashService {
 
                     boolean isGlobal = srcSym.getParentNamespace().isGlobal();
                     int[] cc = c.get(isGlobal ? "globals" : "labels"); cc[0]++;
-                    if (!dryRun) {
-                        try {
-                            tgtSt.createLabel(addr, name, tgtNs, SourceType.USER_DEFINED);
-                            cc[1]++;
-                        } catch (Exception e) { errors++; }
-                    } else { cc[1]++; }
+                    try {
+                        Symbol before = tgtSt.getPrimarySymbol(addr);
+                        boolean unnamed = before == null || NamingConventions.isEvictableSymbolName(before.getName());
+                        tgtSt.createLabel(addr, name, tgtNs, SourceType.USER_DEFINED);
+                        if (unnamed) namedHere.add(addr);
+                        cc[1]++;
+                    } catch (Exception e) { errors++; }
                 }
 
                 // ----- 5. Data definitions (typed globals) -----
@@ -1035,18 +1018,33 @@ public class DocumentationHashService {
                             && tgtData.getDataType().isEquivalent(srcDt)) {
                         continue; // already typed identically
                     }
-                    if (dataSkips.containsKey(addr)) continue;
-                    int[] cc = c.get("data_definitions"); cc[0]++;
-                    if (!dryRun) {
-                        try {
-                            ghidra.program.model.data.DataType resolved = tgtDtm.resolve(srcDt,
-                                ghidra.program.model.data.DataTypeConflictHandler.DEFAULT_HANDLER);
-                            // Clear only the extent dataMergeWouldDestroy checked, then create
-                            tgtListing.clearCodeUnits(addr, addr.add(srcData.getLength() - 1), false);
-                            tgtListing.createData(addr, resolved);
-                            cc[1]++;
-                        } catch (Throwable t) { errors++; }
-                    } else { cc[1]++; }
+                    // undefinedN records no type, so it never replaces one.
+                    if (Undefined.isUndefined(srcDt) && tgtListing.getDefinedDataContaining(addr) != null) continue;
+
+                    int[] cc = c.get("data_definitions");
+                    try {
+                        ghidra.program.model.data.DataType resolved = tgtDtm.resolve(srcDt,
+                            ghidra.program.model.data.DataTypeConflictHandler.DEFAULT_HANDLER);
+                        // The length here, not in the source: a string runs to the target's own terminator.
+                        DataTypeInstance instance = DataTypeInstance.getDataTypeInstance(resolved,
+                            new MemoryBufferImpl(target.getMemory(), addr), false);
+                        Address end = instance == null ? null : addr.addNoWrap(instance.getLength() - 1);
+                        if (end == null || !target.getMemory().contains(addr, end)) {
+                            cc[0]++;
+                            errors++;   // createData would fail, after the clear had already run
+                            continue;
+                        }
+                        Map<String, Object> skip = dataMergeWouldDestroy(source, target, srcData,
+                            instance.getLength(), namedHere);
+                        if (skip != null) {
+                            dataSkips.add(skip);
+                            continue;
+                        }
+                        cc[0]++;
+                        tgtListing.clearCodeUnits(addr, end, false);
+                        tgtListing.createData(addr, resolved);
+                        cc[1]++;
+                    } catch (Throwable t) { errors++; }
                 }
 
                 // ----- 6. External locations (ordinal imports renamed by user) -----
@@ -1076,12 +1074,10 @@ public class DocumentationHashService {
                         if (srcExtName.equals(tgtExt.getLabel())) continue;
 
                         int[] cc = c.get("external_locations"); cc[0]++;
-                        if (!dryRun) {
-                            try {
-                                tgtExt.setName(tgtExt.getParentNameSpace(), srcExtName, SourceType.USER_DEFINED);
-                                cc[1]++;
-                            } catch (Exception e) { errors++; }
-                        } else { cc[1]++; }
+                        try {
+                            tgtExt.setName(tgtExt.getParentNameSpace(), srcExtName, SourceType.USER_DEFINED);
+                            cc[1]++;
+                        } catch (Exception e) { errors++; }
                     }
                 }
 
@@ -1108,12 +1104,10 @@ public class DocumentationHashService {
                     }
                     if (exists) continue;
                     int[] cc = c.get("bookmarks"); cc[0]++;
-                    if (!dryRun) {
-                        try {
-                            tgtBm.setBookmark(addr, type, category != null ? category : "", comment != null ? comment : "");
-                            cc[1]++;
-                        } catch (Exception e) { errors++; }
-                    } else { cc[1]++; }
+                    try {
+                        tgtBm.setBookmark(addr, type, category != null ? category : "", comment != null ? comment : "");
+                        cc[1]++;
+                    } catch (Exception e) { errors++; }
                 }
 
                 // ----- 8. Equates -----
@@ -1137,26 +1131,22 @@ public class DocumentationHashService {
                             if (existingAtRef != null && existingAtRef.getName().equals(eqName)) bound = true;
                             if (bound) continue;
                             int[] cc = c.get("equates"); cc[0]++;
-                            if (!dryRun) {
-                                try { tgtEq.addReference(refAddr, opIndex); cc[1]++; }
-                                catch (Exception e) { errors++; }
-                            } else { cc[1]++; }
+                            try { tgtEq.addReference(refAddr, opIndex); cc[1]++; }
+                            catch (Exception e) { errors++; }
                         }
                         continue;
                     }
                     if (tgtEq != null && tgtEq.getValue() != eqValue) continue; // name collision, skip
                     // Create new equate on target with same references
                     int[] cc = c.get("equates"); cc[0]++;
-                    if (!dryRun) {
-                        try {
-                            ghidra.program.model.symbol.Equate newEq = tgtEt.createEquate(eqName, eqValue);
-                            for (ghidra.program.model.symbol.EquateReference ref : srcEq.getReferences()) {
-                                try { newEq.addReference(ref.getAddress(), ref.getOpIndex()); }
-                                catch (Exception ignored) {}
-                            }
-                            cc[1]++;
-                        } catch (Exception e) { errors++; }
-                    } else { cc[1]++; }
+                    try {
+                        ghidra.program.model.symbol.Equate newEq = tgtEt.createEquate(eqName, eqValue);
+                        for (ghidra.program.model.symbol.EquateReference ref : srcEq.getReferences()) {
+                            try { newEq.addReference(ref.getAddress(), ref.getOpIndex()); }
+                            catch (Exception ignored) {}
+                        }
+                        cc[1]++;
+                    } catch (Exception e) { errors++; }
                 }
 
             } catch (Throwable t) {
@@ -1168,7 +1158,23 @@ public class DocumentationHashService {
         MergeOutcome outcome;
         try {
             if (dryRun) {
-                outcome = mergeTask.call();
+                // The real merge, rolled back, so the preview cannot disagree with it. Rolling
+                // back inside another transaction would undo that one too; the scanner's own
+                // dry-run wrapper is the exception, because it rolls back as well.
+                var ambient = target.getCurrentTransactionInfo();
+                if (ambient != null && !ambient.getDescription().startsWith("[DRY RUN]")) {
+                    return Response.err("dry_run cannot run while another transaction is open on "
+                        + target.getName() + " (a GUI edit or a script). Its rollback would abort "
+                        + "that transaction too. Retry once the in-progress operation finishes.");
+                }
+                outcome = threadingStrategy.executeWrite(target, "[DRY RUN] Merge from " + source.getName(), () -> {
+                    int tx = target.startTransaction("[DRY RUN] Merge from " + source.getName());
+                    try {
+                        return mergeTask.call();
+                    } finally {
+                        target.endTransaction(tx, false);
+                    }
+                });
             } else {
                 outcome = threadingStrategy.executeWrite(target, "Merge from " + source.getName(), () -> {
                     MergeOutcome o = mergeTask.call();
@@ -1196,7 +1202,7 @@ public class DocumentationHashService {
             resp.put(k, JsonHelper.mapOf("planned", cc[0], "applied", cc[1]));
         }
         resp.put("data_definitions_skipped", JsonHelper.mapOf("count", dataSkips.size(),
-            "items", dataSkips.values().stream().limit(MAX_LISTED_SKIPS).toList()));
+            "items", dataSkips.stream().limit(MAX_LISTED_SKIPS).toList()));
         resp.put("errors", outcome.errors());
         return Response.ok(resp);
     }
@@ -1205,57 +1211,64 @@ public class DocumentationHashService {
     private static final int MAX_LISTED_SKIPS = 100;
 
     /**
-     * Source data items that would delete something in {@code target}, keyed by address, with
-     * what each one would destroy. The merge leaves these out: typing one clears every code
-     * unit it touches, so it can remove a named global the source never mentions, or unbind an
-     * import slot. The other writers refuse the same writes through
-     * {@link DataTypeService#evictionRejection}.
+     * What typing {@code item} in {@code target} would delete, as an entry for the response, or
+     * null if it is safe. Typing clears every code unit the new data touches, so it can remove a
+     * named global the source never mentions, code that belongs to a function, or an import
+     * slot's binding. The single-item writers refuse through
+     * {@link DataTypeService#evictionRejection}; a bulk merge skips the item and reports it.
      *
-     * <p>Two overlaps are the merge working as asked, not losses: a bare label the source has
-     * too, and a containing global that an earlier source item has already retyped.
+     * <p>Labels the merge copied itself are not losses: a bare one the source has too, and one
+     * that named data the target had left unnamed.
      */
-    private static Map<Address, Map<String, Object>> dataMergeWouldDestroy(Program source, Program target) {
-        Map<Address, Map<String, Object>> skips = new LinkedHashMap<>();
-        java.util.Set<String> retyped = new java.util.HashSet<>();
-        for (Data item : source.getListing().getDefinedData(true)) {
-            Address addr = item.getAddress();
-            Data existing = target.getListing().getDataAt(addr);
-            if (existing != null && existing.getDataType().isEquivalent(item.getDataType())) continue;
-
-            List<Map<String, Object>> lost = new ArrayList<>();
-            for (var slot : DataTypeService.importSlotsIn(target, addr, item.getLength())) {
-                lost.add(JsonHelper.mapOf("address", slot.getFromAddress().toString(),
-                    "name", slot.getLabel()));
-            }
-            String reason = "import_slot";
-            if (lost.isEmpty()) {
-                reason = "type_would_evict";
-                for (Map<String, Object> victim
-                        : DataTypeService.findEvictionVictims(target, addr, item.getLength())) {
-                    boolean alreadyRetyped = "contains".equals(victim.get("relation"))
-                        && retyped.contains(victim.get("address"));
-                    if (!alreadyRetyped && !isSharedLabel(source, target, victim)) lost.add(victim);
-                }
-            }
-            if (lost.isEmpty()) {
-                retyped.add(addr.toString());
-            } else {
-                skips.put(addr, JsonHelper.mapOf("address", addr.toString(),
-                    "type", item.getDataType().getName(), "reason", reason, "would_destroy", lost));
+    private static Map<String, Object> dataMergeWouldDestroy(Program source, Program target, Data item,
+            int length, Set<Address> namedHere) {
+        Address addr = item.getAddress();
+        List<Map<String, Object>> lost = new ArrayList<>();
+        String reason = "import_slot";
+        for (var slot : DataTypeService.importSlotsIn(target, addr, length)) {
+            lost.add(JsonHelper.mapOf("address", slot.getFromAddress().toString(), "name", slot.getLabel()));
+        }
+        if (lost.isEmpty()) {
+            reason = "function_code";
+            for (Function function : functionsWithCodeIn(target, addr, addr.add(length - 1))) {
+                lost.add(JsonHelper.mapOf("address", function.getEntryPoint().toString(),
+                    "name", function.getName()));
             }
         }
-        return skips;
+        if (lost.isEmpty()) {
+            reason = "type_would_evict";
+            for (Map<String, Object> victim : DataTypeService.findEvictionVictims(target, addr, length)) {
+                Address at = target.getAddressFactory().getAddress(String.valueOf(victim.get("address")));
+                if (!namedHere.contains(at) && !isSharedLabel(source, target, at, victim.get("name"))) {
+                    lost.add(victim);
+                }
+            }
+        }
+        return lost.isEmpty() ? null : JsonHelper.mapOf("address", addr.toString(),
+            "type", item.getDataType().getName(), "reason", reason, "would_destroy", lost);
+    }
+
+    /** Functions with an instruction that overlaps {@code start} to {@code end}. */
+    private static Set<Function> functionsWithCodeIn(Program program, Address start, Address end) {
+        Set<Function> functions = new LinkedHashSet<>();
+        Instruction instruction = program.getListing().getInstructionContaining(start);
+        if (instruction == null) instruction = program.getListing().getInstructionAfter(start);
+        while (instruction != null && instruction.getMinAddress().compareTo(end) <= 0) {
+            Function function = program.getFunctionManager().getFunctionContaining(instruction.getMinAddress());
+            if (function != null) functions.add(function);
+            instruction = instruction.getNext();
+        }
+        return functions;
     }
 
     /** True for a label with no data or code under it in the target that the source has as well. */
-    private static boolean isSharedLabel(Program source, Program target, Map<String, Object> victim) {
-        Address addr = target.getAddressFactory().getAddress(String.valueOf(victim.get("address")));
+    private static boolean isSharedLabel(Program source, Program target, Address addr, Object name) {
         if (target.getListing().getDefinedDataAt(addr) != null
                 || target.getListing().getInstructionAt(addr) != null) {
             return false;
         }
         for (Symbol symbol : source.getSymbolTable().getSymbols(addr)) {
-            if (symbol.getName().equals(victim.get("name"))) return true;
+            if (symbol.getName().equals(name)) return true;
         }
         return false;
     }
@@ -1266,8 +1279,7 @@ public class DocumentationHashService {
      */
     private static ghidra.program.model.symbol.Namespace resolveNamespace(
             Program target,
-            ghidra.program.model.symbol.Namespace srcNs,
-            boolean dryRun) throws ghidra.util.exception.InvalidInputException,
+            ghidra.program.model.symbol.Namespace srcNs) throws ghidra.util.exception.InvalidInputException,
                                    ghidra.util.exception.DuplicateNameException {
         if (srcNs == null || srcNs.isGlobal()) {
             return target.getGlobalNamespace();
@@ -1284,10 +1296,6 @@ public class DocumentationHashService {
         for (String segment : path) {
             ghidra.program.model.symbol.Namespace child = st.getNamespace(segment, result);
             if (child == null) {
-                if (dryRun) {
-                    // For dry run, return global to avoid creating real namespaces
-                    return target.getGlobalNamespace();
-                }
                 child = st.createNameSpace(result, segment, SourceType.USER_DEFINED);
             }
             result = child;

@@ -7,10 +7,15 @@ import ghidra.program.database.ProgramDB;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.ArrayDataType;
 import ghidra.program.model.data.ByteDataType;
+import ghidra.program.model.data.CharDataType;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.IntegerDataType;
+import ghidra.program.model.data.StringDataType;
+import ghidra.program.model.data.StructureDataType;
+import ghidra.program.model.data.Undefined4DataType;
 import ghidra.program.model.listing.Data;
 import ghidra.program.model.symbol.SourceType;
+import ghidra.program.model.symbol.Symbol;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -175,5 +180,114 @@ public class MergeKeepsNamedGlobalsGhidraTest {
 
         assertEquals(Map.of("planned", 0, "applied", 0), again.get("data_definitions"));
         assertEquals(0, skipped(again).get("count"));
+    }
+
+    private static StructureDataType foo(int fields) {
+        StructureDataType type = new StructureDataType("Foo", 0);
+        for (int i = 0; i < fields; i++) type.add(INT, "f" + i, null);
+        return type;
+    }
+
+    /** The merge replaces struct definitions first, so a global can grow over the next item. */
+    @Test public void aGlobalWhoseStructGrowsInTheMergeIsKept() throws Exception {
+        global(source, BASE + 16, foo(2), "g_other");
+        global(source, BASE + 4, INT, null);
+        global(target, BASE, foo(1), "g_foo");
+
+        Map<String, Object> preview = merge(true);
+        Map<String, Object> applied = merge(false);
+
+        assertEquals("Foo", typeAt(BASE));
+        assertTrue(skipped(applied).toString(), skipped(applied).toString().contains("g_foo"));
+        assertEquals(skipped(preview), skipped(applied));
+    }
+
+    @Test public void aStructThatGrowsDoesNotRemoveTheGlobalAfterIt() throws Exception {
+        global(source, BASE + 16, foo(2), "g_other");
+        global(target, BASE, foo(1), "g_foo");
+        global(target, BASE + 4, INT, "g_dwNext");
+
+        merge(false);
+
+        assertEquals("int", typeAt(BASE + 4));
+    }
+
+    @Test public void codeInsideAFunctionIsSkippedAndReported() throws Exception {
+        for (ProgramBuilder b : List.of(sourceBuilder, targetBuilder)) b.createMemory(".text", "0x401000", 0x100);
+        targetBuilder.setBytes("0x401000", "55 8b ec 83 ec 10 c9 c3");
+        targetBuilder.disassemble("0x401000", 8);
+        targetBuilder.createFunction("0x401000");
+        String before = target.getListing().getInstructionAt(addr(target, 0x401003)).toString();
+        global(source, 0x401003, ByteDataType.dataType, null);
+
+        assertSkipped(merge(false), "function_code", "401000");
+
+        assertEquals(before, String.valueOf(target.getListing().getInstructionAt(addr(target, 0x401003))));
+    }
+
+    /** A string is as long as the bytes under it, which can differ between the two programs. */
+    @Test public void aStringThatRunsLongerInTheTargetIsSkipped() throws Exception {
+        sourceBuilder.setBytes("0x403100", "61 62 63 00");
+        targetBuilder.setBytes("0x403100", "61 62 63 64 65 66 00");
+        global(source, BASE, new StringDataType(), null);
+        global(target, BASE, new ArrayDataType(CharDataType.dataType, 4, 1), "g_szName");
+        global(target, BASE + 4, ByteDataType.dataType, "g_next");
+
+        Map<String, Object> preview = merge(true);
+        Map<String, Object> applied = merge(false);
+
+        assertSkipped(applied, "type_would_evict", "g_next");
+        assertEquals("char[4]", typeAt(BASE));
+        assertEquals("byte", typeAt(BASE + 4));
+        assertEquals(skipped(preview), skipped(applied));
+    }
+
+    @Test public void aTypeThatDoesNotFitTheTargetsMemoryClearsNothing() throws Exception {
+        sourceBuilder.createMemory(".long", "0x405000", 0x100);
+        targetBuilder.createMemory(".short", "0x405000", 0x8);
+        global(source, 0x405000, ints(4), null);
+        global(target, 0x405000, INT, "g_dwLast");
+
+        Map<String, Object> applied = merge(false);
+
+        assertEquals("int", typeAt(0x405000));
+        assertEquals(1, applied.get("errors"));
+    }
+
+    @Test public void anUndefinedSourceItemDoesNotReplaceAType() throws Exception {
+        global(source, BASE, Undefined4DataType.dataType, null);
+        global(target, BASE, foo(3), "g_foo");
+
+        Map<String, Object> applied = merge(false);
+
+        assertEquals("Foo", typeAt(BASE));
+        assertEquals(0, skipped(applied).get("count"));
+    }
+
+    @Test public void aDryRunChangesNothing() throws Exception {
+        global(source, BASE, foo(2), "g_foo");
+        global(target, BASE, INT, null);
+
+        Map<String, Object> preview = merge(true);
+
+        assertEquals(Map.of("planned", 1, "applied", 1), preview.get("data_definitions"));
+        assertEquals("int", typeAt(BASE));
+        assertNull(target.getDataTypeManager().getDataType("/Foo"));
+        Symbol symbol = target.getSymbolTable().getPrimarySymbol(addr(target, BASE));
+        assertTrue(String.valueOf(symbol), symbol == null || !symbol.getName().equals("g_foo"));
+        assertNull("the rollback closed its transaction", target.getCurrentTransactionInfo());
+    }
+
+    /** A rollback inside somebody else's transaction would undo their work too. */
+    @Test public void aDryRunRefusesInsideAnotherTransaction() throws Exception {
+        int tx = target.startTransaction("GUI edit");
+        try {
+            target.getListing().createData(addr(target, BASE), INT);
+            Response response = new DocumentationHashService(new HeadlessProgramProvider(),
+                    new DirectThreadingStrategy(), new BinaryComparisonService())
+                    .mergeProgramDocumentation(source, target, true);
+            assertTrue(response.toJson(), response instanceof Response.Err);
+        } finally { target.endTransaction(tx, true); }
+        assertEquals("int", typeAt(BASE));
     }
 }
