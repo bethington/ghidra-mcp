@@ -632,9 +632,16 @@ public final class FunctionFacts {
      * <p>One entry per line, from the same {@link DecompilerUtils#toLines} walk
      * {@code call_context} uses, so the two agree on what line N is. {@code addresses} is
      * every distinct address a token on the line carries, sorted; {@code address} is the
-     * lowest of them, the one to write a new comment at. A line with no address of its own
+     * lowest of them. A line with no address of its own
      * -- blank, a brace, a declaration, a rendered comment -- has {@code address} null and
      * {@code addresses} empty; take the nearest mapped line.
+     *
+     * <p>To comment on a line, the last of {@code addresses} is the better target.
+     * Measured over 35,982 statements of three binaries (x86, x86-64, AArch64), Ghidra
+     * rendered the comment on its own statement for 80% at the highest address and 73% at the
+     * lowest. No choice reaches 100%: one instruction can
+     * produce several statements, and Ghidra renders its comment once. A comment at an address
+     * outside the function body is not rendered in the C (2%).
      *
      * <p>{@link ClangCommentToken}s are skipped: a rendered EOL comment carries the address
      * it is attached to, so counting it would map the comment line to the statement under it
