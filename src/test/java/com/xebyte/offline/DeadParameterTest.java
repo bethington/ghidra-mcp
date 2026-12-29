@@ -99,6 +99,8 @@ public class DeadParameterTest extends TestCase {
     }
 
     private static final Pattern MCP_TOOL = Pattern.compile("@McpTool\\s*\\(");
+    private static final Pattern METHOD_OPEN = Pattern.compile(
+        "(?:\\s*@[\\w.]+(?:\\s*\\([^()]*\\))?)*[^(){};@]*\\(");
     private static final Pattern PARAM = Pattern.compile("@Param\\s*\\(");
     private static final Pattern TOOL_PATH = Pattern.compile("path\\s*=\\s*\"([^\"]+)\"");
     private static final Pattern PARAM_VALUE = Pattern.compile("value\\s*=\\s*\"([^\"]+)\"");
@@ -175,8 +177,10 @@ public class DeadParameterTest extends TestCase {
             Matcher pathMatcher = TOOL_PATH.matcher(annotation);
             String toolPath = pathMatcher.find() ? pathMatcher.group(1) : "<unknown>";
 
-            int sigOpen = code.indexOf('(', annClose);
-            if (sigOpen < 0) continue;
+            // The method's name and the parenthesis after it, past any other annotation.
+            Matcher method = METHOD_OPEN.matcher(code).region(annClose + 1, code.length());
+            int sigOpen = method.lookingAt() ? method.end() - 1 : -1;
+            if (sigOpen < 0) fail(fileName + ": no method signature found after " + toolPath);
             int sigClose = matchClose(code, sigOpen, '(', ')');
             if (sigClose < 0) continue;
             String signature = src.substring(sigOpen, sigClose + 1);
@@ -236,6 +240,21 @@ public class DeadParameterTest extends TestCase {
         }
         assertEquals("a real read counts", List.of(),
             inertParamsIn("Probe.java", tool.formatted("apply(mask); // the mask")));
+    }
+
+    /** The parser took {@code @SuppressWarnings("unchecked")} for the signature and saw no parameters. */
+    public void testAnAnnotationAfterMcpToolDoesNotHideTheParameters() {
+        for (String annotation : List.of("@SuppressWarnings(\"unchecked\")", "@Deprecated")) {
+            String tool = """
+                @McpTool(path = "/probe")
+                %s
+                public Response probe(@Param(value = "mask") String mask) {
+                    return find();
+                }
+                """.formatted(annotation);
+            assertEquals(annotation, List.of("/probe#mask"),
+                inertParamsIn("Probe.java", tool).stream().map(Param::key).toList());
+        }
     }
 
     /**
