@@ -6,6 +6,11 @@ Complete version history for the Ghidra MCP Server project.
 
 ## Unreleased
 
+### Added
+
+- `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
+  `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
+
 ### Fixed
 
 - A function can be named by its namespaces, `Class::Method`, in every tool that takes a
