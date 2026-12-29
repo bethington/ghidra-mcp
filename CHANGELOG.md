@@ -46,7 +46,7 @@ Complete version history for the Ghidra MCP Server project.
   way. Those items are now left out and listed in `data_definitions_skipped` with what each would
   have destroyed, as are import slots, which were skipped without a word.
 - `merge_program_documentation` no longer clears data and then fails to replace it, and an
-  `undefined` item in the source no longer replaces a type in the target.
+  `undefined` item in the source no longer replaces a type that covers its address.
 - `merge_program_documentation` with `dry_run=true` now runs the real merge and rolls it back, so
   its counts and skips are the ones the real run gives. It refuses while another transaction is
   open on the target, because its rollback would undo that one too.
