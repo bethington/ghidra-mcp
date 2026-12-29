@@ -1186,7 +1186,7 @@
         },
         {
           "default": "",
-          "description": "Optional new name for the function; leave empty to keep the current one. Unlike rename_function this writes the name directly and does NOT run the naming-quality gate.",
+          "description": "Optional new name for the function; leave empty to keep the current one. Unlike rename_function this writes the name directly and does NOT run the naming-quality gate. Namespace::Class::Method moves the function into that namespace, as in rename_function.",
           "name": "function_name",
           "required": false,
           "source": "body",
@@ -1914,7 +1914,7 @@
         },
         {
           "default": "",
-          "description": "Optional name for the new function; leave empty to keep Ghidra's generated FUN_<address>. Written directly, so the naming-quality gate does not run for new functions. Renaming an existing entry uses rename_function's naming-quality gate.",
+          "description": "Optional name for the new function; leave empty to keep Ghidra's generated FUN_<address>. Written directly, so the naming-quality gate does not run for new functions. Renaming an existing entry uses rename_function's naming-quality gate. Namespace::Class::Method puts the function in that namespace, creating what is missing.",
           "name": "name",
           "required": false,
           "source": "body",
@@ -7729,7 +7729,7 @@
     {
       "category": "function",
       "category_description": "Decompile, rename, prototype, variables, batch rename, create/delete functions",
-      "description": "Set function prototype (return type, parameter types, calling convention) by address. NOTE: the function name in the prototype string is used only for parsing — it does NOT rename the function. To rename, call rename_function separately. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.",
+      "description": "Set function prototype (return type, parameter types, calling convention) by address. NOTE: the function name in the prototype string does NOT rename a function that already has a name; call rename_function for that. A function still called FUN_<address> takes the prototype's name, and Namespace::Class::Method puts it in that namespace. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.",
       "destructive": false,
       "method": "POST",
       "params": [

@@ -3331,7 +3331,7 @@
         "gui",
         "headless"
       ],
-      "description": "Set function prototype (return type, param types, calling convention). NOTE: the function name in the prototype string does NOT rename the function — call rename_function separately if needed."
+      "description": "Set function prototype (return type, param types, calling convention). NOTE: the function name in the prototype string does NOT rename a function that already has a name — call rename_function for that. A function still called FUN_<address> takes the prototype's name and its namespaces."
     },
     {
       "path": "/set_function_tag_comment",

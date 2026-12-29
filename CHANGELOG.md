@@ -15,8 +15,14 @@ Complete version history for the Ghidra MCP Server project.
   that namespace, creating what is missing. It used to store the whole text, `::` included, as
   the function's simple name. `Global::Method` moves a function out of its namespace, and a
   plain name leaves it where it is. A function that already has such a literal name is
-  repaired by renaming it to the same qualified name. `apply_documentation`, and
-  `create_function` on an address that already has a function, rename the same way (#737).
+  repaired by renaming it to the same qualified name (#737).
+- The other tools that name a function treat a qualified name the same way: `create_function`,
+  `batch_rename_function_components`, `apply_documentation`, and `set_function_prototype` when
+  it names a function that is still called `FUN_<address>`. The first two stored the `::` in
+  the simple name, and `set_function_prototype` dropped the namespace (#737).
+- `Global::Name` finds a function that is in no namespace.
+- `batch_rename_function_components` reports `function_renamed: false` when no new function name
+  was given. It always said true.
 - On Windows the server no longer takes the loopback traffic of a process that listens on
   `[::]` for IPv4 too, which is what Node opens by default. That port now counts as taken,
   as one held on `0.0.0.0` already did.

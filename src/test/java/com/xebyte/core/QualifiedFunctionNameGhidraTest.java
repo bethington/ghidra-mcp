@@ -227,4 +227,81 @@ public class QualifiedFunctionNameGhidraTest {
         assertNamed(0x1000, "Hangar", "LoadHangarEntry");
         assertTrue(response, response.contains("\"errors\":[]"));
     }
+
+    // ---- the tools that name a function themselves -------------------------------
+
+    private String call(String path, Map<String, Object> body) throws Exception {
+        return endpoints.get(path).handler().handle(Map.of(), body).toJson();
+    }
+
+    @Test public void createFunctionPutsANewFunctionInItsNamespace() throws Exception {
+        builder.setBytes("0x1030", "c3");
+        String response = call("/create_function", Map.of("address", "0x1030", "name", "Hangar::LoadHangarEntry"));
+        assertNamed(0x1030, "Hangar", "LoadHangarEntry");
+        assertTrue(response, response.contains("\"function_name\":\"Hangar::LoadHangarEntry\""));
+        assertFalse("no complaint about the ::: " + response, response.contains("PascalCase"));
+    }
+
+    @Test public void createFunctionRefusesAnIncompletePathAndCreatesNothing() throws Exception {
+        builder.setBytes("0x1030", "c3");
+        String response = call("/create_function", Map.of("address", "0x1030", "name", "Hangar::"));
+        assertTrue(response, response.contains("Incomplete qualified name"));
+        assertNull(at(0x1030));
+    }
+
+    @Test public void createFunctionRepairsALiteralName() throws Exception {
+        int tx = program.startTransaction("setup");
+        at(0x1000).setName("Hangar::LoadHangarEntry", SourceType.USER_DEFINED);
+        program.endTransaction(tx, true);
+        call("/create_function", Map.of("address", "0x1000", "name", "Hangar::LoadHangarEntry"));
+        assertNamed(0x1000, "Hangar", "LoadHangarEntry");
+    }
+
+    @Test public void batchRenameComponentsMovesTheFunction() throws Exception {
+        String response = call("/batch_rename_function_components",
+            Map.of("function", "0x1000", "function_name", "Hangar::LoadHangarEntry"));
+        assertNamed(0x1000, "Hangar", "LoadHangarEntry");
+        assertTrue(response, response.contains("\"function_renamed\":true"));
+        response = call("/batch_rename_function_components", Map.of("function", "0x1000", "function_name", "Tower::"));
+        assertTrue(response, response.contains("Incomplete qualified name"));
+        assertNamed(0x1000, "Hangar", "LoadHangarEntry");
+        response = call("/batch_rename_function_components", Map.of("function", "0x1000", "return_type", "int"));
+        assertTrue(response, response.contains("\"function_renamed\":false"));
+    }
+
+    @Test public void aPrototypeNamesAnUnnamedFunctionInItsNamespace() throws Exception {
+        String response = call("/set_function_prototype",
+            Map.of("function_address", "0x1000", "prototype", "int Hangar::LoadHangarEntry(int count)"));
+        assertFalse(response, response.contains("\"error\""));
+        assertNamed(0x1000, "Hangar", "LoadHangarEntry");
+        assertEquals("int", at(0x1000).getReturnType().getName());
+    }
+
+    @Test public void aPrototypeLeavesANamedFunctionWhereItIs() throws Exception {
+        put(0x1000, "Tower", "GuideLanding");
+        call("/set_function_prototype",
+            Map.of("function_address", "0x1000", "prototype", "int Hangar::LoadHangarEntry(int count)"));
+        assertNamed(0x1000, "Tower", "GuideLanding");
+        assertNull(program.getSymbolTable().getNamespace("Hangar", program.getGlobalNamespace()));
+    }
+
+    @Test public void globalNamesAFunctionOutsideAnyNamespace() throws Exception {
+        put(0x1000, "Hangar", "LoadHangarEntry");
+        rename("0x1010", "LoadHangarEntry");
+        assertEquals(at(0x1010), resolve("Global::LoadHangarEntry"));
+        assertEquals("a rooted path", at(0x1000), resolve("Global::Hangar::LoadHangarEntry"));
+        assertTrue("a rooted path is never a partial one",
+            ServiceUtils.getFunctionOrError(program, "Global::Hangar").hasError());
+    }
+
+    /** #749 left this without a test: the Function ID gate judges the function's own name. */
+    @Test public void theFunctionIdGateIgnoresTheNamespace() throws Exception {
+        int tx = program.startTransaction("setup");
+        program.getBookmarkManager().setBookmark(builder.addr(0x1000), "Analysis", "Function ID Analyzer",
+            "Library Function - Single Match, _memcpy");
+        program.endTransaction(tx, true);
+        String response = rename("0x1000", "Hangar::HANGAR_LoadEntry");
+        assertNamed(0x1000, "Global", "FUN_00001000");
+        assertTrue(response, response.contains("fid_override"));
+    }
 }
