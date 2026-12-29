@@ -31,6 +31,17 @@ Complete version history for the Ghidra MCP Server project.
 - On Windows the server no longer takes the loopback traffic of a process that listens on
   `[::]` for IPv4 too, which is what Node opens by default. That port now counts as taken,
   as one held on `0.0.0.0` already did.
+- Retyping an import-table slot no longer strips the imported name from every call through it.
+  The write replaced the slot's external reference with a plain memory reference, so the calls
+  decompiled as `(*(code *)&DAT_00018d20)()`. `set_global`, `apply_data_type`,
+  `apply_data_classification` and `clear_data` now refuse with `import_slot` and name the
+  imports, `allow_evict` does not override that, and `merge_program_documentation` skips such
+  slots. A comment on a slot is still accepted.
+- `audit_global`, `audit_globals_in_function` and `analyze_global_completeness` report an import
+  slot as `applicable: false`, `reason: import_slot`, instead of listing `untyped`,
+  `name_missing_g_prefix` and `missing_plate_comment`, which asked for that write.
+- A failed call now shows the reasons in its `errors` list, up to 1,500 characters.
+  `set_variables` gives its reasons only there, so agents saw just "the server reported failure".
 
 ---
 

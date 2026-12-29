@@ -26,6 +26,24 @@ FAILURE_TABLE = [
         "name_quality — Global 'x' must start with 'g_'. — Prepend g_.",
     ),
     ('{"success": false}', "the server reported failure"),
+    # /set_variables gives its reasons only as a list.
+    (
+        '{"success": false, "types_set": 0, "failed": 2, '
+        '"errors": ["No variable \'x\'", "Unknown type \'Foo\'"]}',
+        "the server reported failure: No variable 'x'; Unknown type 'Foo'",
+    ),
+    # /save_all_programs lists objects.
+    (
+        '{"success": false, "errors": [{"name": "a.dll", "error": "read-only"}]}',
+        'the server reported failure: {"name": "a.dll", "error": "read-only"}',
+    ),
+    (
+        '{"success": false, "message": "2 of 3 failed", "errors": ["first", "second"]}',
+        "2 of 3 failed — first; second",
+    ),
+    # A list with no text, or a count, is not a reason.
+    ('{"success": false, "errors": ["", null]}', "the server reported failure"),
+    ('{"success": false, "errors": 3}', "the server reported failure"),
 ]
 
 SUCCESS_TABLE = [
@@ -33,6 +51,7 @@ SUCCESS_TABLE = [
     '{"functions": ["a", "b"]}',
     '{"error": ""}',
     '{"error": null}',
+    '{"success": true, "errors": ["one label failed"]}',
     "[]",
     "plain text, not JSON",
     "",
@@ -54,6 +73,17 @@ def test_tools_success_bodies_match_bridge(body):
 
     assert mcp_http.failure_message(body) is None
     assert bridge_failure(body) is None
+
+
+def test_long_error_lists_are_capped_and_say_how_many_there_were():
+    from bridge_mcp_ghidra.dispatch import failure_message as bridge_failure
+
+    body = json.dumps({"success": False, "errors": [f"reason {i} " + "x" * 90 for i in range(100)]})
+    message = bridge_failure(body)
+    assert "reason 0 " in message
+    assert message.endswith("(100 errors in all)")
+    assert len(message) < 1600
+    assert mcp_http.failure_message(body) == message
 
 
 def test_ensure_ok_fails_on_success_false_and_rejected():
