@@ -2,6 +2,7 @@ package com.xebyte.core;
 
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
+import ghidra.app.util.SymbolPathParser;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSpace;
 import ghidra.program.model.data.*;
@@ -9,6 +10,7 @@ import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionManager;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.program.model.symbol.SymbolIterator;
 import ghidra.program.model.symbol.SymbolTable;
@@ -16,6 +18,7 @@ import ghidra.program.model.symbol.SymbolType;
 import ghidra.util.Msg;
 
 import java.util.*;
+import java.util.function.BiPredicate;
 
 /**
  * Shared static utility methods used by all service classes.
@@ -393,6 +396,8 @@ public final class ServiceUtils {
      *   <li>A bare token (no {@code 0x}, no {@code :}) that exactly names a function is that
      *       function. A function called {@code add} or {@code dead} must not resolve to
      *       whatever lives at {@code 0xadd}.</li>
+     *   <li>So is a qualified name, {@code Class::Method} (#737): the function with that full
+     *       path, else the ones whose path ends with it.</li>
      *   <li>An address: the function at it, else the function containing it.</li>
      *   <li>A case-insensitive name, only when nothing matched exactly.</li>
      * </ol>
@@ -407,8 +412,9 @@ public final class ServiceUtils {
         }
         String s = ref.trim();
         boolean explicit = looksLikeExplicitAddress(s);
+        boolean qualified = s.contains(Namespace.DELIMITER);
 
-        if (!explicit) {
+        if (!explicit || qualified) {
             List<Function> exact = functionsNamed(program, s);
             if (!exact.isEmpty()) {
                 return pickFunction(exact, s);
@@ -439,6 +445,8 @@ public final class ServiceUtils {
         String why;
         if (addr != null) {
             why = "no function at or containing that address, and no function has that name";
+        } else if (qualified) {
+            why = "no function has that qualified name, and it is not an address";
         } else if (explicit && parseError != null && !parseError.isEmpty()) {
             why = parseError;
         } else {
@@ -461,7 +469,7 @@ public final class ServiceUtils {
      */
     public static Address resolveFunctionAddress(Program program, String ref) {
         String s = ref == null ? "" : ref.trim();
-        if (!s.isEmpty() && !looksLikeExplicitAddress(s)) {
+        if (!s.isEmpty() && (!looksLikeExplicitAddress(s) || s.contains(Namespace.DELIMITER))) {
             List<Function> exact = functionsNamed(program, s);
             if (!exact.isEmpty()) {
                 FunctionOrError picked = pickFunction(exact, s);
@@ -515,8 +523,44 @@ public final class ServiceUtils {
         return new FunctionOrError(null, message);
     }
 
-    /** Functions whose name is exactly {@code name}, by entry point. */
+    /** Functions whose simple or qualified name is exactly {@code name}, by entry point. */
     private static List<Function> functionsNamed(Program program, String name) {
+        List<Function> found = functionsWithSimpleName(program, name);
+        if (name.contains(Namespace.DELIMITER)) {
+            // A simple name can hold "::" itself, so both kinds of match count.
+            List<String> path = SymbolPathParser.parse(name);
+            if (path.size() > 1) {
+                found.addAll(byQualifiedName(functionsWithSimpleName(program, path.getLast()),
+                    name, String::equals, String::endsWith));
+            }
+        }
+        return found;
+    }
+
+    /** The candidates whose full path is {@code name}, else those whose path ends with it. */
+    private static List<Function> byQualifiedName(List<Function> candidates, String name,
+            BiPredicate<String, String> same, BiPredicate<String, String> endsWith) {
+        List<Function> full = new ArrayList<>();
+        List<Function> partial = new ArrayList<>();
+        for (Function func : candidates) {
+            Namespace parent = func.getParentNamespace();
+            if (parent == null) {
+                continue;
+            }
+            boolean global = parent.isGlobal();
+            String path = global ? func.getName() : parent.getName(true) + Namespace.DELIMITER + func.getName();
+            // "Global::" roots a path, as it does in a new name.
+            String rooted = func.getProgram().getGlobalNamespace().getName() + Namespace.DELIMITER + path;
+            if (same.test(rooted, name) || (!global && same.test(path, name))) {
+                full.add(func);
+            } else if (!global && endsWith.test(path, Namespace.DELIMITER + name)) {
+                partial.add(func);
+            }
+        }
+        return full.isEmpty() ? partial : full;
+    }
+
+    private static List<Function> functionsWithSimpleName(Program program, String name) {
         FunctionManager funcManager = program.getFunctionManager();
         Map<Address, Function> found = new LinkedHashMap<>();
         SymbolIterator symbols = program.getSymbolTable().getSymbols(name);
@@ -535,10 +579,14 @@ public final class ServiceUtils {
     /** Functions whose name matches ignoring case: a linear scan, so a last resort. */
     private static List<Function> functionsNamedIgnoreCase(Program program, String name) {
         List<Function> found = new ArrayList<>();
+        List<Function> others = new ArrayList<>();
         for (Function func : program.getFunctionManager().getFunctions(true)) {
-            if (func.getName().equalsIgnoreCase(name)) {
-                found.add(func);
-            }
+            (func.getName().equalsIgnoreCase(name) ? found : others).add(func);
+        }
+        if (name.contains(Namespace.DELIMITER)) {
+            found.addAll(byQualifiedName(others, name, String::equalsIgnoreCase,
+                (path, suffix) -> path.regionMatches(true, path.length() - suffix.length(),
+                    suffix, 0, suffix.length())));
         }
         return found;
     }
