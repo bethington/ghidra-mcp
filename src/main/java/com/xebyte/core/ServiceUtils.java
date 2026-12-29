@@ -544,13 +544,16 @@ public final class ServiceUtils {
         List<Function> partial = new ArrayList<>();
         for (Function func : candidates) {
             Namespace parent = func.getParentNamespace();
-            if (parent == null || parent.isGlobal()) {
+            if (parent == null) {
                 continue;
             }
-            String path = parent.getName(true) + Namespace.DELIMITER + func.getName();
-            if (same.test(path, name)) {
+            boolean global = parent.isGlobal();
+            String path = global ? func.getName() : parent.getName(true) + Namespace.DELIMITER + func.getName();
+            // "Global::" roots a path, as it does in a new name.
+            String rooted = func.getProgram().getGlobalNamespace().getName() + Namespace.DELIMITER + path;
+            if (same.test(rooted, name) || (!global && same.test(path, name))) {
                 full.add(func);
-            } else if (endsWith.test(path, Namespace.DELIMITER + name)) {
+            } else if (!global && endsWith.test(path, Namespace.DELIMITER + name)) {
                 partial.add(func);
             }
         }

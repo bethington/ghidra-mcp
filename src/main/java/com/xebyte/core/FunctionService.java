@@ -4,8 +4,6 @@ import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.plugin.core.clear.ClearFlowAndRepairCmd;
-import ghidra.app.util.NamespaceUtils;
-import ghidra.app.util.SymbolPathParser;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressOutOfBoundsException;
 import ghidra.program.model.listing.Bookmark;
@@ -804,16 +802,13 @@ Map<String, Object> out = new LinkedHashMap<>();
         }
 
         // "Base::Hangar::LoadEntry" names the function LoadEntry in Base::Hangar (#737).
-        List<String> path = SymbolPathParser.parse(newName);
-        if (path.stream().anyMatch(part -> part.isBlank() || part.startsWith(":"))) {
-            return Response.err("Incomplete qualified name '" + newName
-                    + "': every part between '::' needs a name, like Namespace::Class::Function");
+        FunctionName target;
+        try {
+            target = FunctionName.parse(program, newName);
+        } catch (Refusal r) {
+            return Response.err(r.getMessage());
         }
-        boolean qualified = path.size() > 1;
-        String simpleName = path.getLast();
-        // Ghidra would create a second namespace called "Global".
-        int root = qualified && path.getFirst().equals(program.getGlobalNamespace().getName()) ? 1 : 0;
-        String namespacePath = String.join(Namespace.DELIMITER, path.subList(root, path.size() - 1));
+        String simpleName = target.simpleName();
 
         // Per-call strict_mode override. The AutoCloseable returned by
         // scopedRequestMode() clears the override on close — even if the
@@ -872,15 +867,8 @@ Map<String, Object> out = new LinkedHashMap<>();
 
         try {
             String text = threadingStrategy.executeWrite(program, "Rename function by address", () -> {
-                String oldName = targetFunc.getName(qualified);
-                if (qualified) {
-                    Namespace namespace = namespacePath.isEmpty() ? program.getGlobalNamespace()
-                            : NamespaceUtils.createNamespaceHierarchy(namespacePath, null, program,
-                                    SourceType.USER_DEFINED);
-                    targetFunc.getSymbol().setNameAndNamespace(simpleName, namespace, SourceType.USER_DEFINED);
-                } else {
-                    targetFunc.setName(newName, SourceType.USER_DEFINED);
-                }
+                String oldName = targetFunc.getName(target.qualified());
+                target.applyTo(targetFunc);
                 return "Success: Renamed function at " + targetFunc.getEntryPoint().toString(false)
                         + " from '" + oldName + "' to '" + newName + "'";
             });
@@ -1065,7 +1053,7 @@ Map<String, Object> out = new LinkedHashMap<>();
     /**
      * Endpoint wrapper for setFunctionPrototype that converts PrototypeResult to Response.
      */
-    @McpTool(path = "/set_function_prototype", method = "POST", description = "Set function prototype (return type, parameter types, calling convention) by address. NOTE: the function name in the prototype string is used only for parsing — it does NOT rename the function. To rename, call rename_function separately. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.", category = "function", access = ToolAccess.WRITE)
+    @McpTool(path = "/set_function_prototype", method = "POST", description = "Set function prototype (return type, parameter types, calling convention) by address. NOTE: the function name in the prototype string does NOT rename a function that already has a name; call rename_function for that. A function still called FUN_<address> takes the prototype's name, and Namespace::Class::Method puts it in that namespace. On programs with multiple address spaces (e.g., embedded targets), prefix addresses with the space name (mem:1000) to avoid ambiguous resolution.", category = "function", access = ToolAccess.WRITE)
     public Response setFunctionPrototypeEndpoint(
             @Param(value = "function_address", paramType = Param.FUNCTION_REF, source = ParamSource.BODY,
                    description = "Function name or any address within the function. Accepts 0x<hex> (default space) or <space>:<hex> "
@@ -1075,9 +1063,9 @@ Map<String, Object> out = new LinkedHashMap<>();
                                + "address is unambiguous.") Function func,
             @Param(value = "prototype", source = ParamSource.BODY,
                    description = "Full C signature as one string, e.g. "
-                               + "int __fastcall Foo(int nCount, char *pszName). The NAME in it is parsed "
-                               + "and then discarded — it does NOT rename the function, call rename_function "
-                               + "for that. A calling convention written here is only recognised before the "
+                               + "int __fastcall Foo(int nCount, char *pszName). The NAME in it is only "
+                               + "used for a function still called FUN_<address>; to rename any other, call "
+                               + "rename_function. A calling convention written here is only recognised before the "
                                + "first '(', so one inside a callback parameter type survives "
                                + "untouched.") String prototype,
             @Param(value = "calling_convention", source = ParamSource.BODY, defaultValue = "",
@@ -1179,14 +1167,13 @@ Map<String, Object> out = new LinkedHashMap<>();
                 new ghidra.app.util.parser.FunctionSignatureParser(dtm, null);
 
             // Parse the prototype into a function signature
-            ghidra.program.model.data.FunctionDefinitionDataType sig = parser.parse(null, prototype);
+            ghidra.app.util.parser.FunctionSignatureParser.FsParseResult parsed =
+                parser.parseWithNamespace(null, prototype);
+            ghidra.program.model.data.FunctionDefinitionDataType sig = parsed.functionDefinition();
 
-            if (sig == null) {
-                String msg = "Failed to parse function prototype";
-                errorMessage.append(msg);
-                Msg.error(this, msg);
-                return false;
-            }
+            // The command gives an unnamed function the prototype's name, without its namespace.
+            Function func = program.getFunctionManager().getFunctionAt(addr);
+            boolean takesName = func != null && func.getSymbol().getSource() == SourceType.DEFAULT;
 
             // Create and apply the command
             ghidra.app.cmd.function.ApplyFunctionSignatureCmd cmd =
@@ -1197,6 +1184,10 @@ Map<String, Object> out = new LinkedHashMap<>();
             boolean cmdResult = cmd.applyTo(program, new ConsoleTaskMonitor());
 
             if (cmdResult) {
+                if (takesName && parsed.namespace() != null) {
+                    FunctionName.parse(program, parsed.namespace().getPath() + Namespace.DELIMITER + sig.getName())
+                        .applyTo(func);
+                }
                 signatureApplied = true;
                 Msg.info(this, "Successfully applied function signature");
             } else {
@@ -3051,7 +3042,8 @@ Map<String, Object> out = new LinkedHashMap<>();
             @Param(value = "function_name", source = ParamSource.BODY, defaultValue = "",
                    description = "Optional new name for the function; leave empty to keep the current "
                                + "one. Unlike rename_function this writes the name directly and does NOT "
-                               + "run the naming-quality gate.") String functionName,
+                               + "run the naming-quality gate. Namespace::Class::Method moves the function into that "
+                               + "namespace, as in rename_function.") String functionName,
             @Param(value = "parameter_renames", source = ParamSource.BODY,
                    description = "JSON object mapping each parameter's CURRENT name to its new name. Keys "
                                + "must match exactly; an entry naming a parameter that does not exist is "
@@ -3078,6 +3070,7 @@ Map<String, Object> out = new LinkedHashMap<>();
             }
         }
         final DataType finalReturnType = newReturnType;
+        boolean renameFunction = functionName != null && !functionName.isEmpty();
 
         record BatchComponentRenameOutcome(int paramsRenamed, int localsRenamed) {}
 
@@ -3088,8 +3081,8 @@ Map<String, Object> out = new LinkedHashMap<>();
                 int localsRenamed = 0;
 
                 // Rename function
-                if (functionName != null && !functionName.isEmpty()) {
-                    func.setName(functionName, SourceType.USER_DEFINED);
+                if (renameFunction) {
+                    FunctionName.parse(program, functionName).applyTo(func);
                 }
 
                 // Rename parameters
@@ -3125,7 +3118,7 @@ Map<String, Object> out = new LinkedHashMap<>();
 
             return Response.ok(JsonHelper.mapOf(
                 "success", true,
-                "function_renamed", functionName != null,
+                "function_renamed", renameFunction,
                 "parameters_renamed", counts.paramsRenamed(),
                 "locals_renamed", counts.localsRenamed()
             ));
@@ -3225,7 +3218,8 @@ Map<String, Object> out = new LinkedHashMap<>();
                    description = "Optional name for the new function; leave empty to keep Ghidra's "
                                 + "generated FUN_<address>. Written directly, so the naming-quality gate "
                                 + "does not run for new functions. Renaming an existing entry uses "
-                                + "rename_function's naming-quality gate.") String name,
+                                + "rename_function's naming-quality gate. Namespace::Class::Method puts the "
+                                + "function in that namespace, creating what is missing.") String name,
             @Param(value = "disassemble_first", source = ParamSource.BODY, defaultValue = "true",
                    description = "True (the default) disassembles the entry address first when no "
                                + "instruction exists there, which is what lets you create a function over "
@@ -3247,12 +3241,13 @@ Map<String, Object> out = new LinkedHashMap<>();
         
 
         try {
+            FunctionName wanted = name == null || name.isBlank() ? null : FunctionName.parse(program, name);
             Map<String, Object> data = threadingStrategy.executeWrite(program, "Create function at address", () -> {
 
                 // Check if a function already exists at this address
                 Function existing = program.getFunctionManager().getFunctionAt(addr);
                 if (existing != null) {
-                    if (name != null && !name.isBlank() && !name.equals(existing.getName())) {
+                    if (wanted != null && !wanted.isNameOf(existing)) {
                         Response renamed = renameFunctionByAddress(existing, name, program, null, List.of());
                         if (renamed instanceof Response.Err error) {
                             throw new Refusal(error.message());
@@ -3265,7 +3260,7 @@ Map<String, Object> out = new LinkedHashMap<>();
                         }
                     }
                     return new LinkedHashMap<>(JsonHelper.mapOf("status", "success", "address", addr.toString(),
-                        "function_name", existing.getName(), "existing", true));
+                        "function_name", existing.getName(wanted != null && wanted.qualified()), "existing", true));
                 }
 
                 // Optionally disassemble first
@@ -3296,14 +3291,14 @@ Map<String, Object> out = new LinkedHashMap<>();
                 }
 
                 // Optionally rename the function
-                if (name != null && !name.isEmpty()) {
-                    func.setName(name, SourceType.USER_DEFINED);
+                if (wanted != null) {
+                    wanted.applyTo(func);
                 }
 
                 Map<String, Object> createResult = new LinkedHashMap<>();
                 createResult.put("success", true);
                 createResult.putAll(ServiceUtils.addressToJson(addr, program));
-                createResult.put("function_name", func.getName());
+                createResult.put("function_name", func.getName(wanted != null && wanted.qualified()));
                 Address ep = func.getEntryPoint();
                 createResult.put("entry_point", ep.toString(false));
                 if (ServiceUtils.getPhysicalSpaceCount(program) > 1) {
@@ -3315,8 +3310,8 @@ Map<String, Object> out = new LinkedHashMap<>();
                 return createResult;
             });
             // Validate function name if one was provided
-            if (name != null && !name.isEmpty()) {
-                List<String> nameWarnings = NamingConventions.validateFunctionName(name, false);
+            if (wanted != null) {
+                List<String> nameWarnings = NamingConventions.validateFunctionName(wanted.simpleName(), false);
                 if (!nameWarnings.isEmpty()) {
                     data.put("warnings", nameWarnings);
                 }
