@@ -165,6 +165,12 @@ _DOCS_WITH_GRADLE_COMMANDS = [
     "docs/TESTING_MATRIX.md",
     "docs/releases/RELEASE_CHECKLIST.md",
     ".github/PULL_REQUEST_TEMPLATE.md",
+    "docs/ARCHITECTURE.md",
+    # Globbed, so a new agent doc is covered the day it is added.
+    *sorted(
+        p.relative_to(REPO_ROOT).as_posix()
+        for p in (REPO_ROOT / "docs" / "agents").glob("*.md")
+    ),
 ]
 
 #: Matches `./gradlew test`, `.\gradlew.bat test` and a bare `gradlew.bat test`,

@@ -79,11 +79,13 @@ run): `python -m tools.setup bump-version --new X.Y.Z`. Full detail:
 
 ## Rules
 
-- **Community is read-only by default.** Never edit, close, comment on, merge or reopen
-  another person's issue or PR without Ben's explicit per-action go-ahead; never edit
-  anyone's text; draft PRs are hands off; use a contributor's work only by merging their
-  PR. Exceptions (dependabot PRs, Ben's own items) and the `/triage` approval flow:
-  `docs/agents/community.md`.
+- **Community is read-only by default.** Never close, merge or reopen another person's
+  issue or PR without Ben's explicit per-action go-ahead. Public text (comments, reviews,
+  PR and issue bodies, release notes), on Ben's own threads too, also needs an independent
+  claim review of the exact words and Ben's approval of that one post. Never edit or
+  delete anyone's text; draft PRs are hands off; use a contributor's work only by merging
+  their PR. Exceptions (dependabot PRs, state changes on Ben's own items) and both
+  approval flows: `docs/agents/community.md`.
 - **Finish the engineering ("boil the ocean"), never the public actions.** Complete
   fixes with tests and docs; it never licenses acting on the community's behalf.
 - **Scope**: the server, the bridge, generic `ghidra_scripts/`, `tests/`, `tools/`,
@@ -127,7 +129,7 @@ run): `python -m tools.setup bump-version --new X.Y.Z`. Full detail:
 
 - `docs/ARCHITECTURE.md` -- components, data flow, diagram, design decisions.
 - `docs/agents/workflow.md` -- working style, repository scope, guidelines, priorities.
-- `docs/agents/community.md` -- community rules and approved-via-triage posting.
+- `docs/agents/community.md` -- community rules, reviewed posting, `/triage` approvals.
 - `docs/agents/build-deploy.md` -- both backends, Maven-only steps, running the bridge.
 - `docs/agents/testing.md` -- the four test tiers, commands, catalog drift.
 - `docs/agents/releases.md` -- the release floor and the evidence gate.

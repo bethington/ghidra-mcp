@@ -6,7 +6,7 @@ Moved from `CLAUDE.md` (Tool Inventory, Adding New Endpoints).
 
 Do not try to keep the full tool list in this file.
 
-- **Authoritative repo snapshot**: `tests/endpoints.json` (228 endpoints, categories, descriptions)
+- **Authoritative repo snapshot**: `tests/endpoints.json` (every endpoint, with its category and description)
 - **Authoritative runtime schema**: `/mcp/schema` from the running server
 - **Usage patterns / operator guide**: `docs/prompts/TOOL_USAGE_GUIDE.md`
 
