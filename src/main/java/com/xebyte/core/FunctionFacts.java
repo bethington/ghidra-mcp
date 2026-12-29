@@ -261,7 +261,7 @@ public final class FunctionFacts {
         if (wantsField(fields, "line_map")) {
             if (decompiled && decomp.getCCodeMarkup() != null) {
                 out.put("line_map", collectLineMap(DecompilerUtils.toLines(decomp.getCCodeMarkup()),
-                    program));
+                    func, program));
             } else {
                 out.put("line_map", null);
                 out.put("decompile_failed", true);
@@ -636,18 +636,20 @@ public final class FunctionFacts {
      * -- blank, a brace, a declaration, a rendered comment -- has {@code address} null and
      * {@code addresses} empty; take the nearest mapped line.
      *
-     * <p>To comment on a line, the last of {@code addresses} is the better target.
-     * Measured over 35,982 statements of three binaries (x86, x86-64, AArch64), Ghidra
-     * rendered the comment on its own statement for 80% at the highest address and 73% at the
-     * lowest. No choice reaches 100%: one instruction can
-     * produce several statements, and Ghidra renders its comment once. A comment at an address
-     * outside the function body is not rendered in the C (2%).
+     * <p>{@code comment_address} is where to put a new comment: the highest of the line's
+     * addresses inside the function body, or null when it has none there, because a comment
+     * outside the body is not rendered in the C. Measured over 39,476 lines of three binaries
+     * (x86, x86-64, AArch64), Ghidra rendered the comment on its own line for 80% at the
+     * highest address and 73% at the lowest; preferring an address no other line shares gained
+     * nothing. No choice reaches 100%: one instruction can produce several lines, and Ghidra
+     * renders its comment once.
      *
      * <p>{@link ClangCommentToken}s are skipped: a rendered EOL comment carries the address
      * it is attached to, so counting it would map the comment line to the statement under it
      * and a UI would attach the next comment to the comment.
      */
-    private static List<Map<String, Object>> collectLineMap(List<ClangLine> lines, Program program) {
+    private static List<Map<String, Object>> collectLineMap(List<ClangLine> lines, Function func,
+            Program program) {
         List<Map<String, Object>> out = new ArrayList<>(lines.size());
         for (ClangLine line : lines) {
             java.util.TreeSet<Address> addresses = new java.util.TreeSet<>();
@@ -662,9 +664,17 @@ public final class FunctionFacts {
             for (Address a : addresses) {
                 keys.add(AddressKeys.of(a, program));
             }
+            String commentAddress = null;
+            for (Address a : addresses.descendingSet()) {
+                if (func.getBody().contains(a)) {
+                    commentAddress = AddressKeys.of(a, program);
+                    break;
+                }
+            }
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("line_number", line.getLineNumber());
             item.put("address", keys.isEmpty() ? null : keys.get(0));
+            item.put("comment_address", commentAddress);
             item.put("addresses", keys);
             out.add(item);
         }

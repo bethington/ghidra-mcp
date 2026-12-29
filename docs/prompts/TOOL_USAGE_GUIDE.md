@@ -474,19 +474,20 @@ Passing an empty `comment` clears that comment type at the address.
 ### Putting a comment on a line of the decompiled C (after v7.3.0)
 
 `get_functions(function=..., fields="decompiled_code,line_map")` returns, beside the
-C, one entry per line: `{line_number, address, addresses}`. Line `n` is line `n` of
-`decompiled_code` (counting from 1), and `address` is the lowest of `addresses`. Blank
-lines, braces, declarations and rendered comments have `address: null`.
+C, one entry per line: `{line_number, address, comment_address, addresses}`. Line `n` is
+line `n` of `decompiled_code` (counting from 1). `addresses` is every address on the line,
+`address` the lowest, and `comment_address` the one to comment at. Blank lines, braces,
+declarations and rendered comments have `addresses: []` and leave the other two keys out.
 
 To comment on lines of the C:
 
 1. Read `decompiled_code`, `line_map` and `comments` in one call and collect the address
    of every line you want to comment, before writing anything. Each comment shown adds a
    line to the C, so the line numbers after it move. Addresses do not.
-2. Use the last of the line's `addresses`, not `address`: over three real binaries the
-   comment then showed on the right statement 80% of the time, against 73%. For a line
-   with none, use the nearest line that has some. Two lines can share an address, and
-   then they share its comment.
+2. Use the line's `comment_address`: over three real binaries the comment then showed on
+   the right line 80% of the time, against 73% for `address`. When it is missing, use
+   the nearest line that has one. Two lines can share an address, and then they share its
+   comment.
 3. Check `comments` for that address. It holds one comment of each type, and
    `set_comment` replaces the old one without saying so. Merge the text, or use the
    other visible type.
@@ -496,8 +497,7 @@ To comment on lines of the C:
    `load_tool_group("comment")` first.
 5. Read the function again to see where the comments landed. Ghidra may show one on a
    nearby line, because one instruction can produce several lines and its comment is
-   shown once. At an address outside the function's body the comment is saved but not
-   shown in the C. A comment on an `else if` makes Ghidra print it as `else { if`.
+   shown once. A comment on an `else if` makes Ghidra print it as `else { if`.
 
 To show an existing comment in your own view, put it on the line whose `addresses` holds
 its address. Many instructions are on no line, because the decompiler folds them into

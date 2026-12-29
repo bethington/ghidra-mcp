@@ -158,11 +158,15 @@ public class LineMapGhidraTest {
             List<String> addrs = addresses(entry);
             if (entry.get("address") == null) {
                 assertTrue(entry.toString(), addrs.isEmpty());
+                assertTrue("key present: " + entry, entry.containsKey("comment_address"));
+                assertNull(entry.toString(), entry.get("comment_address"));
                 continue;
             }
             mapped++;
             assertEquals("address is the lowest of the line's addresses: " + entry,
                 addrs.get(0), entry.get("address"));
+            assertEquals("comment_address is the highest of the line's addresses: " + entry,
+                addrs.get(addrs.size() - 1), entry.get("comment_address"));
             List<String> sorted = new ArrayList<>(addrs);
             java.util.Collections.sort(sorted);
             assertEquals("addresses sorted: " + entry, sorted, addrs);
@@ -218,6 +222,70 @@ public class LineMapGhidraTest {
             statementHas1008 = addresses(map.get(n - 1)).contains("00001008");
         }
         assertTrue("the statement after the comment holds 1008: " + map, statementHas1008);
+    }
+
+    @Test
+    public void aCommentAtCommentAddressIsRenderedAboveItsLine() {
+        Map<String, Object> before = facts(Set.of("decompiled_code", "line_map"));
+        String[] code = codeLines(before);
+        String target = null;
+        String at = null;
+        for (Map<String, Object> entry : lineMap(before)) {
+            if (addresses(entry).contains("0000100e")) {
+                target = code[((Number) entry.get("line_number")).intValue() - 1].strip();
+                at = (String) entry.get("comment_address");
+            }
+        }
+        assertNotNull("no line holds 100e:\n" + before.get("decompiled_code"), at);
+        String address = "0x" + at;
+        builder.withTransaction(() -> program.getListing().setComment(builder.addr(address),
+            CodeUnit.PRE_COMMENT, "zero lands here"));
+
+        String[] after = codeLines(facts(Set.of("decompiled_code", "line_map")));
+        for (int i = 0; i < after.length - 1; i++) {
+            if (after[i].contains("zero lands here")) {
+                assertEquals("the comment is above its line", target, after[i + 1].strip());
+                return;
+            }
+        }
+        fail("the comment is not rendered:\n" + String.join("\n", after));
+    }
+
+    /** The server's JSON drops nulls, so a client sees missing keys, as the docs say. */
+    @Test
+    public void onTheWireALineWithNoCodeLeavesItsAddressKeysOut() {
+        String json = JsonHelper.toJson(facts(Set.of("line_map")));
+        assertTrue("a line with no code: " + json,
+            json.contains("{\"line_number\":1,\"addresses\":[]}"));
+        assertTrue("a line with code: " + json, json.contains("\"address\":\"0000100e\",\"comment_address\":\"00001013\""));
+    }
+
+    @Test
+    public void aLineOutsideTheBodyHasAddressesButNoCommentAddress() {
+        // The JZ still jumps to 100e, so the C shows that code, but Ghidra does not render
+        // a comment placed outside the body.
+        builder.withTransaction(() -> {
+            try {
+                func().setBody(new AddressSet(builder.addr("0x1000"), builder.addr("0x100d")));
+            } catch (ghidra.program.database.function.OverlappingFunctionException e) {
+                throw new AssertionError(e);
+            }
+        });
+        Map<String, Object> facts = facts(Set.of("decompiled_code", "line_map"));
+        boolean sawOutside = false;
+        for (Map<String, Object> entry : lineMap(facts)) {
+            List<String> addrs = addresses(entry);
+            if (addrs.isEmpty()) continue;
+            if (addrs.get(0).compareTo("0000100e") >= 0) {
+                sawOutside = true;
+                assertNull("nothing on this line is inside the body: " + entry,
+                    entry.get("comment_address"));
+            } else {
+                assertTrue("comment_address must be inside the body: " + entry,
+                    String.valueOf(entry.get("comment_address")).compareTo("0000100d") <= 0);
+            }
+        }
+        assertTrue("no line maps outside the body:\n" + facts.get("decompiled_code"), sawOutside);
     }
 
     @Test
