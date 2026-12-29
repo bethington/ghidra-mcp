@@ -23,6 +23,23 @@ AUTH_TOKEN_ENV = _env_name("auth.token")
 # Kept in lockstep with bridge_mcp_ghidra.dispatch._FAILURE_OUTPUT_TAIL.
 _FAILURE_OUTPUT_TAIL = 1500
 
+# How much of a failed call's ``errors`` list to quote.
+# Kept in lockstep with bridge_mcp_ghidra.dispatch._FAILURE_ERRORS_MAX.
+_FAILURE_ERRORS_MAX = 1500
+
+
+def _errors_text(errors: object) -> str:
+    """Join the entries of an ``errors`` list, or return "" when it gives no reason."""
+    if not isinstance(errors, list):
+        return ""  # some endpoints report a count under this name
+    entries = [e.strip() if isinstance(e, str) else json.dumps(e, ensure_ascii=False)
+               for e in errors if e]
+    entries = [e for e in entries if e]
+    text = "; ".join(entries)
+    if len(text) > _FAILURE_ERRORS_MAX:
+        text = f"{text[:_FAILURE_ERRORS_MAX].rstrip()}… ({len(entries)} errors in all)"
+    return text
+
 
 def failure_message(text: str) -> str | None:
     """Return the error message if this response body reports a failure.
@@ -55,6 +72,11 @@ def failure_message(text: str) -> str | None:
         value = payload.get(key)
         if isinstance(value, str) and value.strip() and value.strip() not in parts:
             parts.append(value.strip())
+    # A tool that makes several changes in one call (``/set_variables``) gives one reason
+    # for each change that failed, often with no summary field beside them.
+    errors = _errors_text(payload.get("errors"))
+    if errors:
+        parts.append(errors if parts else "the server reported failure: " + errors)
     if parts:
         return " — ".join(parts)
     output = payload.get("console_output")

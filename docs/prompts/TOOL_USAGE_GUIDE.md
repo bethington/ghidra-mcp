@@ -939,6 +939,11 @@ reported as `applicable:false`, `reason:external_linkage_placeholder`. Its
 completeness score is null, rather than a perfect score. Do not create application
 data at such an address to satisfy storage checks.
 
+An import-table slot, a pointer whose reference leads to an `EXTERNAL:` location,
+is reported as `applicable:false`, `reason:import_slot`. Leave its type alone: the
+external reference is what names the calls through it. A write that would clear or
+retype one is refused with `import_slot`.
+
 Imported names are preserved independently of storage applicability. Real GOT
 cells, BSS, initialized or mapped blocks and defined data still need types and
 comments. A dynamic `PTR_` label does not prove imported identity merely because
