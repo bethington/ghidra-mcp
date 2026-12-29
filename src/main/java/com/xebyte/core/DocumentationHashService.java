@@ -801,6 +801,8 @@ public class DocumentationHashService {
         };
         for (String k : keys) c.put(k, new int[2]);
 
+        final Map<Address, Map<String, Object>> dataSkips = new LinkedHashMap<>();
+
         record MergeOutcome(int errors, String errorMsg) {}
 
         java.util.concurrent.Callable<MergeOutcome> mergeTask = () -> {
@@ -808,6 +810,9 @@ public class DocumentationHashService {
             int errors = 0;
             String errorMsg = null;
             try {
+                // Before the first write, so a dry run and a real run see the same target.
+                dataSkips.putAll(dataMergeWouldDestroy(source, target));
+
                 // ----- 1. Standalone data types (must precede signature/data def merges) -----
                 ghidra.program.model.data.DataTypeManager srcDtm = source.getDataTypeManager();
                 ghidra.program.model.data.DataTypeManager tgtDtm = target.getDataTypeManager();
@@ -1030,20 +1035,14 @@ public class DocumentationHashService {
                             && tgtData.getDataType().isEquivalent(srcDt)) {
                         continue; // already typed identically
                     }
-                    // Typing an import slot would unbind it; see importSlotRejection.
-                    if (!DataTypeService.importSlotsIn(target, addr, srcData.getLength()).isEmpty()) continue;
+                    if (dataSkips.containsKey(addr)) continue;
                     int[] cc = c.get("data_definitions"); cc[0]++;
                     if (!dryRun) {
                         try {
                             ghidra.program.model.data.DataType resolved = tgtDtm.resolve(srcDt,
                                 ghidra.program.model.data.DataTypeConflictHandler.DEFAULT_HANDLER);
-                            // Clear conflicting code units in the range, then create
-                            int len = resolved.getLength();
-                            if (len <= 0) len = srcData.getLength();
-                            if (len > 0) {
-                                Address end = addr.add(len - 1);
-                                tgtListing.clearCodeUnits(addr, end, false);
-                            }
+                            // Clear only the extent dataMergeWouldDestroy checked, then create
+                            tgtListing.clearCodeUnits(addr, addr.add(srcData.getLength() - 1), false);
                             tgtListing.createData(addr, resolved);
                             cc[1]++;
                         } catch (Throwable t) { errors++; }
@@ -1196,8 +1195,69 @@ public class DocumentationHashService {
             int[] cc = c.get(k);
             resp.put(k, JsonHelper.mapOf("planned", cc[0], "applied", cc[1]));
         }
+        resp.put("data_definitions_skipped", JsonHelper.mapOf("count", dataSkips.size(),
+            "items", dataSkips.values().stream().limit(MAX_LISTED_SKIPS).toList()));
         resp.put("errors", outcome.errors());
         return Response.ok(resp);
+    }
+
+    /** How many skipped data items a merge lists; {@code count} is always the full number. */
+    private static final int MAX_LISTED_SKIPS = 100;
+
+    /**
+     * Source data items that would delete something in {@code target}, keyed by address, with
+     * what each one would destroy. The merge leaves these out: typing one clears every code
+     * unit it touches, so it can remove a named global the source never mentions, or unbind an
+     * import slot. The other writers refuse the same writes through
+     * {@link DataTypeService#evictionRejection}.
+     *
+     * <p>Two overlaps are the merge working as asked, not losses: a bare label the source has
+     * too, and a containing global that an earlier source item has already retyped.
+     */
+    private static Map<Address, Map<String, Object>> dataMergeWouldDestroy(Program source, Program target) {
+        Map<Address, Map<String, Object>> skips = new LinkedHashMap<>();
+        java.util.Set<String> retyped = new java.util.HashSet<>();
+        for (Data item : source.getListing().getDefinedData(true)) {
+            Address addr = item.getAddress();
+            Data existing = target.getListing().getDataAt(addr);
+            if (existing != null && existing.getDataType().isEquivalent(item.getDataType())) continue;
+
+            List<Map<String, Object>> lost = new ArrayList<>();
+            for (var slot : DataTypeService.importSlotsIn(target, addr, item.getLength())) {
+                lost.add(JsonHelper.mapOf("address", slot.getFromAddress().toString(),
+                    "name", slot.getLabel()));
+            }
+            String reason = "import_slot";
+            if (lost.isEmpty()) {
+                reason = "type_would_evict";
+                for (Map<String, Object> victim
+                        : DataTypeService.findEvictionVictims(target, addr, item.getLength())) {
+                    boolean alreadyRetyped = "contains".equals(victim.get("relation"))
+                        && retyped.contains(victim.get("address"));
+                    if (!alreadyRetyped && !isSharedLabel(source, target, victim)) lost.add(victim);
+                }
+            }
+            if (lost.isEmpty()) {
+                retyped.add(addr.toString());
+            } else {
+                skips.put(addr, JsonHelper.mapOf("address", addr.toString(),
+                    "type", item.getDataType().getName(), "reason", reason, "would_destroy", lost));
+            }
+        }
+        return skips;
+    }
+
+    /** True for a label with no data or code under it in the target that the source has as well. */
+    private static boolean isSharedLabel(Program source, Program target, Map<String, Object> victim) {
+        Address addr = target.getAddressFactory().getAddress(String.valueOf(victim.get("address")));
+        if (target.getListing().getDefinedDataAt(addr) != null
+                || target.getListing().getInstructionAt(addr) != null) {
+            return false;
+        }
+        for (Symbol symbol : source.getSymbolTable().getSymbols(addr)) {
+            if (symbol.getName().equals(victim.get("name"))) return true;
+        }
+        return false;
     }
 
     /**

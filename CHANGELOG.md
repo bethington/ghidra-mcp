@@ -40,6 +40,11 @@ Complete version history for the Ghidra MCP Server project.
 - `audit_global`, `audit_globals_in_function` and `analyze_global_completeness` report an import
   slot as `applicable: false`, `reason: import_slot`, instead of listing `untyped`,
   `name_missing_g_prefix` and `missing_plate_comment`, which asked for that write.
+- `merge_program_documentation` no longer deletes a named global in the target. An array or
+  struct in the source that covered one, or a smaller type inside one, removed its type and data
+  and was counted as applied. Those items are now left out and listed in
+  `data_definitions_skipped` with what each would have destroyed, as are import slots, which were
+  skipped without a word. A dry run lists the same ones.
 - A failed call now shows the reasons in its `errors` list, up to 1,500 characters.
   `set_variables` gives its reasons only there, so agents saw just "the server reported failure".
 
