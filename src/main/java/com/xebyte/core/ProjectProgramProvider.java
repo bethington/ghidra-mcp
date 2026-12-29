@@ -20,6 +20,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -46,7 +47,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * know falls back to the open programs: exact name, then a unique substring.
  *
  * <p><b>Bounded.</b> At most {@link #MAX_CACHED_PROGRAMS} on-demand programs stay open;
- * the least recently used is saved and released. Without a cap a long run held a
+ * the least recently used is saved and released. One whose edits cannot be saved stays
+ * open, above the cap if need be, and the next is released instead: the edits may be
+ * another client's, and only a caller may discard them. Without a cap a long run held a
  * consumer reference per program until Ghidra ran out of memory, and more than ~5
  * shared-server programs open at once crashes it.
  *
@@ -491,8 +494,8 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
 
     private void release(String key, Program program, boolean save) {
         try {
-            if (save) {
-                ProgramSaves.saveIfChanged(program, monitor);
+            if (save && !ProgramSaves.saveIfChanged(program, monitor)) {
+                Msg.error(this, "Unsaved changes LOST in " + key + ": released without saving them");
             }
             detachTreeObservers(program);
             program.release(consumer);
@@ -692,24 +695,59 @@ public abstract class ProjectProgramProvider implements ProgramProvider {
         return victim;
     }
 
-    /** Release LRU programs down to the cap. Never the one just opened, never the current one. */
+    /**
+     * Release LRU programs down to the cap. Never the one just opened, never the current one,
+     * and never one whose edits could not be saved: the cache then stays above the cap.
+     */
     private void evictExcess(Program justOpened) {
         Set<Program> protectedPrograms = new HashSet<>();
         if (justOpened != null) protectedPrograms.add(justOpened);
         Program current = getCurrentProgram();
         if (current != null) protectedPrograms.add(current);
+        List<String> unsaved = new ArrayList<>();
         while (cache.size() > MAX_CACHED_PROGRAMS) {
             String victim = pickLruVictim(cache, lastAccessNanos, protectedPrograms);
             if (victim == null) {
                 break; // everything left is protected
             }
-            Program p = cache.remove(victim);
-            lastAccessNanos.remove(victim);
-            if (p != null) {
+            Program p = cache.get(victim);
+            if (p == null) {
+                continue; // another request closed it
+            }
+            // Saved while still cached: a request for it meanwhile must find this program,
+            // not open a second copy of the file.
+            Long lastAccess = lastAccessNanos.get(victim);
+            if (!savedForEviction(p)) {
+                protectedPrograms.add(p); // each pass protects or releases one, so this ends
+                unsaved.add(victim);
+                continue;
+            }
+            if (!Objects.equals(lastAccess, lastAccessNanos.get(victim))) {
+                protectedPrograms.add(p); // requested during the save, so no longer idle
+                continue;
+            }
+            if (cache.remove(victim, p)) {
+                lastAccessNanos.remove(victim);
                 release(victim, p, true);
                 Msg.info(this, "Evicted idle program (cap " + MAX_CACHED_PROGRAMS + "): " + victim);
             }
         }
+        if (!unsaved.isEmpty()) {
+            Msg.warn(this, "Kept " + unsaved.size() + " idle program(s) open because their unsaved "
+                + "edits cannot be saved: " + String.join(", ", unsaved) + ". " + cache.size()
+                + " programs are open (cap " + MAX_CACHED_PROGRAMS + "). close_program with "
+                + "save=false discards the edits and frees the memory.");
+        }
+    }
+
+    /** Whether releasing {@code program} now loses nothing, saving its edits if it has any. */
+    private boolean savedForEviction(Program program) {
+        if (program.isClosed() || !program.isChanged()) {
+            return true;
+        }
+        // Not attempted where it must fail: this runs on every open while the program stays.
+        return !ProgramSaves.hasNowhereToSave(program)
+            && ProgramSaves.saveIfChanged(program, monitor);
     }
 
     // ------------------------------------------------------------ scope guard
