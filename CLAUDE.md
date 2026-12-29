@@ -15,8 +15,8 @@
 `tests/unit/test_published_counts.py` and `tests/unit/test_project_consistency.py` read
 these sentences from this file. Keep them; change a number only to match the catalog.
 
-- 227 MCP tools for binary analysis are advertised to agents.
-- Authoritative repo snapshot: `tests/endpoints.json` (228 endpoints, categories,
+- 229 MCP tools for binary analysis are advertised to agents.
+- Authoritative repo snapshot: `tests/endpoints.json` (230 endpoints, categories,
   descriptions); runtime schema: `/mcp/schema`.
 - The optional re-kb archive service has 5 endpoints of its own, outside the catalog
   (`docs/agents/doc-archive.md`).

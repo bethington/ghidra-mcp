@@ -1665,16 +1665,24 @@ if (map instanceof ObjectPropertyMap) {
         return programProvider instanceof ProjectProgramProvider ppp ? ppp : null;
     }
 
+    /** {@link #openProgramFromProject(String, boolean, boolean)} without restoring crash recovery. */
+    public Response openProgramFromProject(String path, boolean autoAnalyze) {
+        return openProgramFromProject(path, autoAnalyze, false);
+    }
+
     @McpTool(path = "/open_program", dryRun = false, method = "POST",
             description = "Open a program from the open project (by project path, or by filename when unique) "
                 + "and keep it open. On the GUI it is also shown in a CodeBrowser. Any endpoint's "
                 + "program= opens on demand too; this is for opening deliberately, analysing on open, "
                 + "or getting diagnostics when a file cannot be opened (the paths the project does "
-                + "contain, and whether it is bound to a Ghidra Server).",
+                + "contain, and whether it is bound to a Ghidra Server). A program with unsaved changes "
+                + "from a Ghidra crash is refused, because opening it would delete them; pass "
+                + "recover_unsaved=true to restore them.",
             category = "program", access = ToolAccess.WRITE)
     public Response openProgramFromProject(
             @Param(value = "path", source = ParamSource.BODY, description = "Program path in the project, or a unique filename") String path,
-            @Param(value = "auto_analyze", source = ParamSource.BODY, defaultValue = "false", description = "Run auto-analysis after opening") boolean autoAnalyze) {
+            @Param(value = "auto_analyze", source = ParamSource.BODY, defaultValue = "false", description = "Run auto-analysis after opening") boolean autoAnalyze,
+            @Param(value = "recover_unsaved", source = ParamSource.BODY, defaultValue = "false", description = "Restore unsaved changes a Ghidra crash left behind. They stay unsaved: save_program keeps them, close_program save=false discards them. No effect when there are none.") boolean recoverUnsaved) {
         if (path == null || path.trim().isEmpty()) {
             return Response.err("Program path is required");
         }
@@ -1685,13 +1693,15 @@ if (map instanceof ObjectPropertyMap) {
 
         ghidra.framework.model.DomainFile domainFile;
         Program program;
+        boolean recovered;
         try {
             domainFile = provider.findDomainFile(path);
             if (domainFile == null) {
                 return openFailure(provider, path, "Program not found in project: " + path, true);
             }
-            program = provider.openDomainFile(domainFile);
-        } catch (AmbiguousProgramException e) {
+            recovered = recoverUnsaved && ProjectProgramProvider.hasUnsavedRecovery(domainFile);
+            program = provider.openDomainFile(domainFile, recoverUnsaved);
+        } catch (AmbiguousProgramException | UnsavedRecoveryException e) {
             return ServiceUtils.fail(e);
         } catch (Exception e) {
             return openFailure(provider, path, "Failed to open program: " + describeOpenFailure(e, path), false);
@@ -1700,7 +1710,8 @@ if (map instanceof ObjectPropertyMap) {
         boolean analyzed = false;
         if (autoAnalyze) {
             analyzed = runAutoAnalysisAndPersistFlags(program, true);
-        } else {
+        } else if (!recovered) {
+            // Saves the program, which would settle the recovered edits for the caller.
             try {
                 suppressAnalysisPrompt(program);
             } catch (Exception e) {
@@ -1724,6 +1735,9 @@ if (map instanceof ObjectPropertyMap) {
             out.put("read_only_reason", describeOpenFailure(whyReadOnly, domainFile.getPathname()));
         } else if (unsaveable != null) {
             out.put("read_only_reason", unsaveable);
+        }
+        if (recovered) {
+            out.put("recovered", true);
         }
         out.put("auto_analyzed", analyzed);
         out.put("function_count", program.getFunctionManager().getFunctionCount());

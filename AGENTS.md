@@ -8,8 +8,8 @@ endpoints; a Python bridge speaks MCP to the agent and forwards each tool call. 
 public repo with external contributors and users. It is not a place for Diablo II
 game-side work (see Rules).
 
-- **Version**: 7.2.0 (from `pom.xml`; `bump-version` keeps this line in step)
-- **Key feature**: 227 MCP tools for binary analysis; the full catalog is
+- **Version**: 7.3.0 (from `pom.xml`; `bump-version` keeps this line in step)
+- **Key feature**: 229 MCP tools for binary analysis; the full catalog is
   `tests/endpoints.json`, the runtime list is `/mcp/schema`
 
 ## Layout

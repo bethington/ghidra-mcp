@@ -362,8 +362,7 @@ public final class McpHttpServer {
         int last = config.port() + Math.max(1, config.portRange()) - 1;
         for (int candidate = config.port(); candidate <= last; candidate++) {
             try {
-                tcp = com.sun.net.httpserver.HttpServer.create(
-                        new InetSocketAddress(config.bindAddress(), candidate), 0);
+                tcp = bindTcp(new InetSocketAddress(config.bindAddress(), candidate));
                 // The bound port, not the candidate: port 0 asks the OS to pick one.
                 tcpPort = tcp.getAddress().getPort();
                 break;
@@ -394,6 +393,96 @@ public final class McpHttpServer {
             throw e;
         }
         Msg.info(this, "GhidraMCP TCP server listening on " + config.bindAddress() + ":" + tcpPort);
+    }
+
+    /** Bind {@code address}, or throw {@code BindException} when any listener already serves it. */
+    static com.sun.net.httpserver.HttpServer bindTcp(InetSocketAddress address) throws IOException {
+        requireNoOverlappingListener(address, System.getProperty("os.name", ""), McpHttpServer::probeBind);
+        return com.sun.net.httpserver.HttpServer.create(address, 0);
+    }
+
+    /**
+     * Throw {@code BindException} when another listener's address overlaps {@code address}
+     * without being identical to it.
+     *
+     * <p>{@code HttpServer} opens its socket with SO_REUSEADDR and offers no way to turn it
+     * off. On macOS that option lets {@code 127.0.0.1:p} bind while another process listens
+     * on {@code *:p} (and the reverse), and the more specific listener then gets all the
+     * loopback traffic: no {@code BindException}, so no fallback, and the other process goes
+     * quiet. An identical address is still refused, so bind each overlapping address
+     * briefly to ask about it. The probe never listens, so it exposes nothing, and it keeps
+     * SO_REUSEADDR on: without it, connections in TIME_WAIT from a server just stopped
+     * would make a restart leave its own port.
+     *
+     * <p>Linux refuses overlapping listeners itself, and there a probe of {@code [::]} would
+     * also collide with an IPv4-only listener that does not overlap {@code [::1]}.
+     *
+     * <p>Windows lets a specific address bind over a wildcard listener too, but there the
+     * JDK binds exclusively, and an exclusive wildcard bind is refused when <em>any</em>
+     * address holds the port, such as a LAN address that leaves loopback free. So a refused
+     * probe counts only when something accepts connections on {@code address} itself.
+     * Windows also lets an IPv4 address bind over a {@code [::]} listener that serves IPv4
+     * too, which is what Node opens by default; only a probe of {@code [::]} is refused.
+     */
+    static void requireNoOverlappingListener(InetSocketAddress address, String osName, BindProbe bindProbe)
+            throws java.net.BindException {
+        java.net.InetAddress host = address.getAddress();
+        if (address.getPort() == 0 || host == null
+                || osName.startsWith("Linux")) {
+            return;
+        }
+        boolean windows = osName.startsWith("Windows");
+        List<String> overlapping = new java.util.ArrayList<>(
+                host.isAnyLocalAddress() ? List.of("0.0.0.0", "127.0.0.1")
+                : host instanceof java.net.Inet6Address ? List.of("::") : List.of("0.0.0.0"));
+        if (windows && host instanceof java.net.Inet4Address) {
+            overlapping.add("::");
+        }
+        InetSocketAddress served = host.isAnyLocalAddress()
+                ? new InetSocketAddress("127.0.0.1", address.getPort()) : address;
+        for (String other : overlapping) {
+            try {
+                bindProbe.bind(other, address.getPort());
+            } catch (java.net.BindException e) {
+                // Refusing [::] says nothing about IPv4: the listener may be IPv6-only.
+                boolean conclusive = !windows || (host.isAnyLocalAddress() && !other.equals("::"));
+                if (!conclusive && !accepts(served)) {
+                    continue;
+                }
+                java.net.BindException inUse = new java.net.BindException("Port " + address.getPort()
+                        + " is already served by a listener on " + other + " or every address");
+                inUse.initCause(e);
+                throw inUse;
+            } catch (IOException | UnsupportedOperationException e) {
+                // The probe could not ask; the real bind still decides.
+                Msg.debug(McpHttpServer.class, "Could not probe " + other + ":" + address.getPort() + ": " + e);
+            }
+        }
+    }
+
+    /** Whether a listener accepts connections on {@code address}; the connection closes at once. */
+    private static boolean accepts(InetSocketAddress address) {
+        try (var client = new java.net.Socket(java.net.Proxy.NO_PROXY)) {
+            // Windows retries a refused connection for about two seconds; a listener answers at once.
+            client.connect(address, 500);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Test seam: binds an address briefly, throwing {@code BindException} when it is refused. */
+    interface BindProbe {
+        void bind(String host, int port) throws IOException;
+    }
+
+    private static void probeBind(String host, int port) throws IOException {
+        var family = host.contains(":") ? java.net.StandardProtocolFamily.INET6
+                : java.net.StandardProtocolFamily.INET;
+        try (var probe = java.nio.channels.SocketChannel.open(family)) {
+            probe.setOption(java.net.StandardSocketOptions.SO_REUSEADDR, true);
+            probe.bind(new InetSocketAddress(host, port));
+        }
     }
 
     // ------------------------------------------------------------------ request guard

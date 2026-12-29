@@ -1,6 +1,6 @@
 [project]
 name = "ghidra-mcp-bridge"
-version = "7.2.0"
+version = "7.3.0"
 description = "GhidraMCP bridge — a thin MCP↔HTTP multiplexer exposing Ghidra reverse-engineering tools to AI clients."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -90,7 +90,7 @@ test = [
 # dbgeng bindings for Ghidra's TraceRmi debugger backend (Windows-only bits).
 debugger = [
     "pybag==2.2.16 ; sys_platform == 'win32'",
-    "comtypes==1.5.0 ; sys_platform == 'win32'",
+    "comtypes==1.5.1 ; sys_platform == 'win32'",
     "protobuf>=7.35.1",
 ]
 dev = [

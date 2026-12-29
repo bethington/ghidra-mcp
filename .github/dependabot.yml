@@ -8,8 +8,9 @@
 #   * Maven (pom.xml) for the Java plugin
 #   * Gradle (build.gradle) for the alternate Gradle build path
 #
-# Schedule: weekly per ecosystem to keep noise manageable but stay
-# inside most CVE advisory windows. open-pull-requests-limit keeps
+# Schedule: daily per ecosystem (changed 2026-12-28). Noise is handled by
+# Hermes auto-triage: patch bumps with green CI auto-merge, the rest go to
+# Ben's decision list. Daily keeps us inside most CVE advisory windows. open-pull-requests-limit keeps
 # Dependabot from spamming a backlog of stale PRs if a maintainer
 # falls behind on review.
 #
@@ -20,7 +21,7 @@ updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 5
     labels:
       - dependencies
@@ -44,7 +45,7 @@ updates:
   - package-ecosystem: uv
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 5
     labels:
       - dependencies
@@ -53,7 +54,7 @@ updates:
   - package-ecosystem: maven
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 5
     labels:
       - dependencies
@@ -68,7 +69,7 @@ updates:
   - package-ecosystem: gradle
     directory: "/"
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 5
     labels:
       - dependencies

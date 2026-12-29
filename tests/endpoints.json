@@ -1,7 +1,7 @@
 {
-  "version": "7.2.0",
+  "version": "7.3.0",
   "description": "GhidraMCP REST API Endpoint Specification",
-  "total_endpoints": 228,
+  "total_endpoints": 230,
   "categories": {
     "analysis": "Completeness analysis, control flow, similarity, memory inspection",
     "comment": "Plate, decompiler, disassembly and repeatable comments",
@@ -701,6 +701,7 @@
       "category": "datatype",
       "params": [
         "category_path",
+        "category",
         "program"
       ],
       "servers": [
@@ -735,7 +736,8 @@
         "values",
         "size",
         "program",
-        "category_path"
+        "category_path",
+        "category"
       ],
       "servers": [
         "gui",
@@ -783,7 +785,8 @@
         "parameters",
         "program",
         "calling_convention",
-        "category_path"
+        "category_path",
+        "category"
       ],
       "servers": [
         "gui",
@@ -872,7 +875,9 @@
         "fields",
         "replace_placeholder",
         "program",
-        "category_path"
+        "category_path",
+        "category",
+        "description"
       ],
       "servers": [
         "gui",
@@ -888,7 +893,8 @@
         "name",
         "fields",
         "program",
-        "category_path"
+        "category_path",
+        "category"
       ],
       "servers": [
         "gui",
@@ -2046,7 +2052,7 @@
         "gui",
         "headless"
       ],
-      "description": "Get structure layout"
+      "description": "Get a structure's path, size, description and fields (offset, size, type, name, and comment when the field has one)"
     },
     {
       "path": "/get_type_size",
@@ -2088,6 +2094,21 @@
         "headless"
       ],
       "description": "Get valid data type names"
+    },
+    {
+      "path": "/get_variable_instances",
+      "method": "GET",
+      "category": "function",
+      "params": [
+        "function_address",
+        "variable_name",
+        "program"
+      ],
+      "servers": [
+        "gui",
+        "headless"
+      ],
+      "description": "List the merge groups of a decompiled local variable: the separately-assignable parts the decompiler speculatively joined under one name, each with the instruction addresses that define and use it. Use it to decide whether a variable should be split and where, then pass a merge_group or one of its addresses to split_variable. A variable with a single merge group cannot be split."
     },
     {
       "path": "/get_xrefs_from",
@@ -2479,6 +2500,7 @@
       "params": [
         "type_name",
         "category_path",
+        "category",
         "program"
       ],
       "servers": [
@@ -2521,7 +2543,8 @@
       "category": "program",
       "params": [
         "path",
-        "auto_analyze"
+        "auto_analyze",
+        "recover_unsaved"
       ],
       "servers": [
         "gui",
@@ -2612,13 +2635,16 @@
         "size",
         "replace_placeholder",
         "force",
-        "program"
+        "program",
+        "category_path",
+        "category",
+        "description"
       ],
       "servers": [
         "gui",
         "headless"
       ],
-      "description": "Replace a structure in one step: optionally remove an existing same-named type, then create with fields JSON (same shape as create_struct). Use when resize_struct cannot apply or you are rebuilding layout from get_struct_layout export. Set force=true to delete a non-stub type that is not referenced."
+      "description": "Replace a structure's fields in one step (fields shape as create_struct). An existing structure is rewritten IN PLACE, so fields and pointers in other types that use it stay valid; an embedded copy with no room to grow is reported in warnings. A 1-byte placeholder/Demangler stub is replaced without force (replace_placeholder, default true); a full-sized structure needs force=true. An existing type of another kind (union, typedef, enum) is deleted and replaced, which breaks what used it: with force=true, or without it when it is a 1-byte placeholder. With no existing type it creates one. Use resize_struct to change only the size."
     },
     {
       "path": "/remove_function_tag",
@@ -3305,7 +3331,7 @@
         "gui",
         "headless"
       ],
-      "description": "Set function prototype (return type, param types, calling convention). NOTE: the function name in the prototype string does NOT rename the function — call rename_function separately if needed."
+      "description": "Set function prototype (return type, param types, calling convention). NOTE: the function name in the prototype string does NOT rename a function that already has a name — call rename_function for that. A function still called FUN_<address> takes the prototype's name and its namespaces."
     },
     {
       "path": "/set_function_tag_comment",
@@ -3502,6 +3528,24 @@
         "headless"
       ],
       "description": "Set types and names for multiple variables in a single transaction. Named-variable types are applied before renames. Stack-local names are validated for naming syntax; Hungarian prefix/type mismatches produce warnings. Create stack locals using a Stack[-0x8] key and {name,type,create:true,replace:false}. replace:true replaces overlapping locals after validation. Stack operations are local-only: intervals entering the parameter region or overlapping parameters are refused, even in empty slots. Mixed stack/named batches roll back entirely on any named type, rename, or decompilation error. On programs with multiple address spaces, prefix addresses with the space name."
+    },
+    {
+      "path": "/split_variable",
+      "method": "POST",
+      "category": "function",
+      "params": [
+        "function_address",
+        "variable_name",
+        "new_name",
+        "instruction_address",
+        "merge_group",
+        "program"
+      ],
+      "servers": [
+        "gui",
+        "headless"
+      ],
+      "description": "Split one instance of a decompiled local out into its own variable, the decompiler's 'Split Out As New Variable'. Use it when the decompiler reused one name for unrelated values that share a register or stack slot. Identify the part to split by an instruction address that defines or uses it (instruction_address) and/or a merge_group from get_variable_instances. The new variable gets new_name and a locked type."
     },
     {
       "path": "/suggest_field_names",

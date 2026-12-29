@@ -18,6 +18,7 @@ package com.xebyte.headless;
 import com.xebyte.core.HttpExchange;
 import com.xebyte.core.McpHttpServer;
 import com.xebyte.core.AmbiguousProgramException;
+import com.xebyte.core.UnsavedRecoveryException;
 import com.xebyte.core.AnnotationScanner;
 import com.xebyte.core.CoreServices;
 import com.xebyte.core.JsonHelper;
@@ -361,7 +362,7 @@ public class GhidraMCPHeadlessServer implements GhidraLaunchable {
                     Program program = null;
                     try {
                         program = programProvider.openFromProject(programName);
-                    } catch (AmbiguousProgramException e) {
+                    } catch (AmbiguousProgramException | UnsavedRecoveryException e) {
                         System.err.println(e.getMessage());
                     }
                     if (program != null) {

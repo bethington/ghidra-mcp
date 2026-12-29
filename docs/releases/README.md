@@ -9,9 +9,26 @@ For the release preparation runbook, see
 
 ## Current Releases
 
-### v7.2.0 (Latest) — localized decompiler overrides, atomic bulk editing, the mcp 2.x SDK
+### v7.3.0 (Latest) — split reused decompiler variables, crash recovery, safer struct rewrites
 
-The catalog stands at **228 tools** — 224 served by the GUI plugin, 209 by the headless
+The catalog stands at **230 tools** — 226 served by the GUI plugin, 211 by the headless
+server, 207 by both. **Requires Ghidra 12.2 and Java 25**, as 7.2.0 did. See
+[CHANGELOG.md](../../CHANGELOG.md) for the full list.
+
+- **Split a reused decompiler variable** from @egore (#715): `get_variable_instances`
+  lists the separate values behind one name, and `split_variable` gives one of them its
+  own named, typed variable.
+- **Unsaved edits survive a Ghidra crash** (#743): opening a program no longer deletes its
+  recovery files. A program with unsaved changes to recover is refused until they are
+  restored with `open_program(recover_unsaved=true)` or opened in Ghidra.
+- **`recreate_struct` keeps the types that use the struct** (#726), and the type tools
+  accept `category`. `get_struct_layout` returns field comments (#725, from @ulinkcode).
+- **The TCP listener no longer shadows another process** that holds its port on every
+  address; it moves to the next port (#744).
+
+### v7.2.0 — localized decompiler overrides, atomic bulk editing, the mcp 2.x SDK
+
+7.2.0 shipped with **228 tools** — 224 served by the GUI plugin, 209 by the headless
 server, 205 by both. **Requires Ghidra 12.2 and Java 25**, as 7.1.0 did. Alongside the
 fixes listed in [CHANGELOG.md](../../CHANGELOG.md) (`disassemble_bytes` no longer
 starts auto-analysis, `convert_number` negatives, `get_type_size` built-ins,

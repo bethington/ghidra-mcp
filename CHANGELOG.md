@@ -4,6 +4,86 @@ Complete version history for the Ghidra MCP Server project.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- A function can be named by its namespaces, `Class::Method`, in every tool that takes a
+  function name or address. It used to fail with "Unknown address space" (#737). The innermost
+  namespaces are enough when they identify one function.
+- **Behaviour change:** `rename_function` with a qualified `new_name` moves the function into
+  that namespace, creating what is missing. It used to store the whole text, `::` included, as
+  the function's simple name. `Global::Method` moves a function out of its namespace, and a
+  plain name leaves it where it is. A function that already has such a literal name is
+  repaired by renaming it to the same qualified name (#737).
+- The other tools that name a function treat a qualified name the same way: `create_function`,
+  `batch_rename_function_components`, `apply_documentation`, and `set_function_prototype` when
+  it names a function that is still called `FUN_<address>`. The first two stored the `::` in
+  the simple name, and `set_function_prototype` dropped the namespace (#737).
+- `Global::Name` finds a function that is in no namespace.
+- `batch_rename_function_components` reports `function_renamed: false` when `function_name` is an
+  empty string. It said true.
+- On Windows the server no longer takes the loopback traffic of a process that listens on
+  `[::]` for IPv4 too, which is what Node opens by default. That port now counts as taken,
+  as one held on `0.0.0.0` already did.
+
+---
+
+## v7.3.0 - 2026-12-27 — minor: split reused decompiler variables, crash recovery, and safer struct rewrites
+
+### Added — split a reused decompiler variable
+
+- `split_variable` and `get_variable_instances` add the decompiler's "Split Out As New
+  Variable". When the decompiler reuses one name for unrelated values (several merge groups of
+  one variable), `get_variable_instances` lists each group with the instructions that define
+  and use it, and `split_variable` gives the chosen group its own named, type-locked variable,
+  addressed by `instruction_address` and/or `merge_group`. Ghidra's in-memory split alone does
+  not persist, so every split is re-decompiled inside the same transaction and refused (and
+  rolled back) unless the stored variable still covers exactly the values captured from the
+  unsplit decompile. Both tools are in GUI and headless mode.
+
+### Added — unsaved edits survive a Ghidra crash (#741, #743)
+
+- Opening a program no longer deletes the recovery files a Ghidra crash left behind.
+  `open_program` gains `recover_unsaved`, which restores the edits without saving them:
+  `save_program` keeps them, `close_program` with `save=false` discards them.
+- **Behaviour change:** `open_program`, and any tool that opens a program on demand, now
+  refuses a program with unsaved changes to recover and says how to keep them. Such a call
+  used to succeed and lose the edits.
+- Not covered: 16 scripts in `ghidra_scripts/` open other project files themselves and can
+  still delete their recovery files.
+
+### Added — struct and type tools accept `category` and `description` (#721, #726)
+
+- `category` is an alias of `category_path` on `create_struct`, `create_enum`, `create_union`,
+  `create_function_signature`, `recreate_struct`, `create_data_type_category` and
+  `move_data_type_to_category`. It used to be ignored, so the type landed in `/`.
+- `recreate_struct` gains `category_path`, which limits the lookup to that category and creates
+  a new struct there. `create_struct` and `recreate_struct` accept `description`.
+- Both responses report the resulting `path` and `category`; `recreate_struct` also reports
+  `mode`: `replaced_in_place`, `created` or `deleted_and_created`.
+
+### Fixed
+
+- `recreate_struct` rewrites an existing struct in place, so types that embed it or point to it
+  keep their fields instead of turning into `-BAD-`. An embedded copy that has no room to grow
+  is listed under `warnings` (#722, #726).
+- `modify_struct_field` with `new_type` removes Ghidra's stale "Type 'X' was deleted" marker and
+  keeps the rest of the comment (#723, #726).
+- `get_struct_layout` includes each field's `comment` when set, matching `get_type_size` (#724,
+  #725), and the struct's `path` and `category` (#726).
+- The TCP listener now moves to the next port when another process already listens on
+  that port on every address (`*:8089`). On macOS the bind to `127.0.0.1` succeeded
+  anyway, so the server silently took the other process's loopback traffic. With an
+  exact port (the headless server) it now reports the port as taken instead (#744).
+
+### Repository
+
+- 159 files stored with CRLF line endings are normalised to LF. A branch cut before this
+  release merges with `git merge -X renormalize` (#735).
+
+---
+
 ## v7.2.0 - 2026-12-14 — minor: localized decompiler overrides, atomic bulk editing, and the mcp 2.x SDK
 
 ### Added — localized decompiler overrides (#712)

@@ -13,7 +13,7 @@ saying so.
 - **Discussions**: [GitHub Discussions](https://github.com/bethington/ghidra-mcp/discussions)
 - **Direction and priorities**: [ROADMAP.md](ROADMAP.md)
 - **Documentation index**: [docs/README.md](docs/README.md)
-- **Tool inventory** (228 endpoints, generated): [tests/endpoints.json](tests/endpoints.json)
+- **Tool inventory** (230 endpoints, generated): [tests/endpoints.json](tests/endpoints.json)
 - **Testing tiers in depth**: [docs/TESTING.md](docs/TESTING.md)
 - **Coding standards**: [CODING_STANDARDS.md](CODING_STANDARDS.md) — the rules review holds a change to
 - **Which tests a change needs, and why**: [docs/TESTING_MATRIX.md](docs/TESTING_MATRIX.md)
@@ -111,7 +111,7 @@ uv: available
 MCP client spawn commands:
   ...                        (advisory; how your MCP client would spawn the bridge)
 Java: available on PATH
-Project version: 7.2.0
+Project version: 7.3.0
 Ghidra version from pom.xml: 12.2
 No Ghidra path configured; skipped Ghidra-specific preflight checks.
 ```
@@ -158,7 +158,7 @@ TOOLS_SETUP_BACKEND=gradle python -m tools.setup preflight --ghidra-path <dir>
 
 ```text
 > Task :verifyVersion
-Project version         : 7.2.0
+Project version         : 7.3.0
 Ghidra version (pom.xml): 12.2
 Ghidra install dir      : ...
 Ghidra version (install): 12.2
