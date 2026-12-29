@@ -6,9 +6,10 @@ was focused. ``test_integration_call_contract.py`` covers the integration tests;
 the code that ships and
 the corpus, where ``get_functions(limit=10)`` went on passing after ``limit`` was removed.
 
-Pure AST. It sees an endpoint and a parameter dict written as literals in one call, or in one
+The scan is pure AST. It sees an endpoint and a parameter dict written as literals in one call, or in one
 ``(path, {params})`` pair, plus ``_read_async(path, name=...)``. A dict built up in a variable
-is out of its reach.
+is out of its reach. The release gate's YAML regression builds its requests that way, so it is
+run against a recorder instead.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.offline.fake_ghidra import load_contract
@@ -90,3 +92,22 @@ def test_every_conformance_step_names_declared_parameters():
                 unknown.append(f"{file.name}: {step['tool']} {sorted(args - known)}")
     assert seen >= 120, f"saw only {seen} steps with arguments; the scan has gone blind"
     assert unknown == []
+
+
+def test_the_release_yaml_regression_sends_declared_parameters(monkeypatch):
+    from tools.setup import ghidra
+
+    sent = []
+
+    def record(repo_root, mcp_url, path, *, params=None, data=None, **_):
+        sent.append((path, {**(params or {}), **(data or {})}))
+        return 200, {"analyzing": False}
+
+    monkeypatch.setattr(ghidra, "_mcp_request", record)
+    with pytest.raises(RuntimeError, match="regression failed"):  # the recorder has no real answers
+        ghidra.run_benchmark_yaml_regression(ROOT, "http://recorder")
+
+    declared = _declared()
+    unknown = {(path, name) for path, names in sent for name in set(names) - declared.get(path, set(names))}
+    assert len(sent) >= 40, f"recorded only {len(sent)} requests"
+    assert unknown == set()

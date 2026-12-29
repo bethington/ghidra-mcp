@@ -84,7 +84,9 @@ the focused one.
 *Enforced by:* `AnnotationScanner` and the bridge refuse the call
 (`ParamStrictnessTest`, `tests/unit/test_unknown_arguments.py`).
 `tests/unit/test_in_repo_callers_know_their_parameters.py` checks the bridge's
-own calls, the repo's tools and the conformance corpus.
+own calls, the conformance corpus, every request the release gate's YAML
+regression sends, and calls in the repo's tools that write their parameters
+as literals.
 
 ## 2. One source of truth
 
