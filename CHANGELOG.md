@@ -47,9 +47,9 @@ Complete version history for the Ghidra MCP Server project.
   have destroyed, as are import slots, which were skipped without a word.
 - `merge_program_documentation` no longer clears data and then fails to replace it, and an
   `undefined` item in the source no longer replaces a type that covers its address.
-- `merge_program_documentation` with `dry_run=true` now runs the real merge and rolls it back, so
-  its counts and skips are the ones the real run gives. It refuses while another transaction is
-  open on the target, because its rollback would undo that one too.
+- `merge_program_documentation` with `dry_run=true` now runs the real merge on a temporary copy of
+  the target, so its counts and skips are the ones the real run gives and the open program is not
+  touched. It refuses while another transaction is open on the target.
 - A failed call now shows the reasons in its `errors` list, up to 1,500 characters.
   `set_variables` gives its reasons only there, so agents saw just "the server reported failure".
 

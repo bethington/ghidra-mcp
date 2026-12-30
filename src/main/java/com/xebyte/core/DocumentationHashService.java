@@ -791,6 +791,32 @@ public class DocumentationHashService {
             @Param(value = "dry_run", source = ParamSource.BODY, defaultValue = "false",
                 description = "If true, count what would be merged without writing") boolean dryRun) {
         if (source == target) return Response.err("source and target resolved to same Program object");
+        if (!dryRun) return mergeInto(source, target, target, false);
+
+        // The real merge, on a copy, so the preview cannot disagree with it and the open program
+        // is never touched.
+        if (target.getCurrentTransactionInfo() != null) return previewBusy(target);
+        ProgramCopy copy;
+        try {
+            copy = threadingStrategy.executeRead(() -> ProgramCopy.of(target));
+        } catch (Exception e) {
+            // An edit can start between the check above and the copy.
+            return target.getCurrentTransactionInfo() != null ? previewBusy(target)
+                : ServiceUtils.fail("Copying " + target.getName() + " for the dry run", e);
+        }
+        try (copy) {
+            return mergeInto(source, copy.program(), target, true);
+        }
+    }
+
+    private static Response previewBusy(Program target) {
+        return Response.err("dry_run cannot run while another transaction is open on "
+            + target.getName() + " (a GUI edit or a script), because it works on a copy of the "
+            + "program. Retry once the in-progress operation finishes.");
+    }
+
+    /** Merge into {@code target}, which for a dry run is a private copy of {@code reported}. */
+    private Response mergeInto(Program source, Program target, Program reported, boolean dryRun) {
 
         // Counters: each pair tracks (planned_or_seen, actually_applied)
         final Map<String, int[]> c = new LinkedHashMap<>();
@@ -1158,23 +1184,13 @@ public class DocumentationHashService {
         MergeOutcome outcome;
         try {
             if (dryRun) {
-                // The real merge, rolled back, so the preview cannot disagree with it. Rolling
-                // back inside another transaction would undo that one too; the scanner's own
-                // dry-run wrapper is the exception, because it rolls back as well.
-                var ambient = target.getCurrentTransactionInfo();
-                if (ambient != null && !ambient.getDescription().startsWith("[DRY RUN]")) {
-                    return Response.err("dry_run cannot run while another transaction is open on "
-                        + target.getName() + " (a GUI edit or a script). Its rollback would abort "
-                        + "that transaction too. Retry once the in-progress operation finishes.");
+                // The target is a private copy here: nothing else can open a transaction on it.
+                int tx = target.startTransaction("Preview merge from " + source.getName());
+                try {
+                    outcome = mergeTask.call();
+                } finally {
+                    target.endTransaction(tx, true);
                 }
-                outcome = threadingStrategy.executeWrite(target, "[DRY RUN] Merge from " + source.getName(), () -> {
-                    int tx = target.startTransaction("[DRY RUN] Merge from " + source.getName());
-                    try {
-                        return mergeTask.call();
-                    } finally {
-                        target.endTransaction(tx, false);
-                    }
-                });
             } else {
                 outcome = threadingStrategy.executeWrite(target, "Merge from " + source.getName(), () -> {
                     MergeOutcome o = mergeTask.call();
@@ -1195,8 +1211,8 @@ public class DocumentationHashService {
         resp.put("dry_run", dryRun);
         resp.put("source", source.getName());
         resp.put("source_path", source.getDomainFile() != null ? source.getDomainFile().getPathname() : "");
-        resp.put("target", target.getName());
-        resp.put("target_path", target.getDomainFile() != null ? target.getDomainFile().getPathname() : "");
+        resp.put("target", reported.getName());
+        resp.put("target_path", reported.getDomainFile() != null ? reported.getDomainFile().getPathname() : "");
         for (String k : keys) {
             int[] cc = c.get(k);
             resp.put(k, JsonHelper.mapOf("planned", cc[0], "applied", cc[1]));

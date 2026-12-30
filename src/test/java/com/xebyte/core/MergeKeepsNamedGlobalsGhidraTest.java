@@ -2,6 +2,7 @@ package com.xebyte.core;
 
 import com.xebyte.headless.DirectThreadingStrategy;
 import com.xebyte.headless.HeadlessProgramProvider;
+import ghidra.app.plugin.core.analysis.AutoAnalysisManager;
 import ghidra.program.database.ProgramBuilder;
 import ghidra.program.database.ProgramDB;
 import ghidra.program.model.address.Address;
@@ -13,7 +14,9 @@ import ghidra.program.model.data.IntegerDataType;
 import ghidra.program.model.data.StringDataType;
 import ghidra.program.model.data.StructureDataType;
 import ghidra.program.model.data.Undefined4DataType;
+import ghidra.program.model.listing.CodeUnit;
 import ghidra.program.model.listing.Data;
+import ghidra.program.model.listing.Program;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import org.junit.After;
@@ -23,6 +26,7 @@ import org.junit.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 
 import static org.junit.Assert.*;
 
@@ -276,6 +280,83 @@ public class MergeKeepsNamedGlobalsGhidraTest {
         Symbol symbol = target.getSymbolTable().getPrimarySymbol(addr(target, BASE));
         assertTrue(String.valueOf(symbol), symbol == null || !symbol.getName().equals("g_foo"));
         assertNull("the rollback closed its transaction", target.getCurrentTransactionInfo());
+    }
+
+    /**
+     * Ghidra has one transaction per program, so an edit made while a preview held one open on
+     * the target was rolled back with it, and nothing said so.
+     */
+    @Test public void anEditMadeDuringADryRunIsKept() throws Exception {
+        global(source, BASE, INT, null);
+        Address edited = addr(target, BASE + 0x100);
+        var strategy = new DirectThreadingStrategy() {
+            private void guiEdit() throws InterruptedException {
+                Thread gui = new Thread(() -> {
+                    int tx = target.startTransaction("GUI edit");
+                    target.getListing().setComment(edited, CodeUnit.EOL_COMMENT, "typed by the user");
+                    target.endTransaction(tx, true);
+                });
+                gui.start();
+                gui.join();
+            }
+            @Override public <T> T executeRead(Callable<T> action) throws Exception {
+                return super.executeRead(() -> { guiEdit(); return action.call(); });
+            }
+            @Override public <T> T executeWrite(Program p, String name, Callable<T> action) throws Exception {
+                return super.executeWrite(p, name, () -> { guiEdit(); return action.call(); });
+            }
+        };
+
+        Response response = new DocumentationHashService(new HeadlessProgramProvider(), strategy,
+                new BinaryComparisonService()).mergeProgramDocumentation(source, target, true);
+
+        assertTrue(response.toJson(), response instanceof Response.Ok);
+        assertEquals("typed by the user", target.getListing().getComment(CodeUnit.EOL_COMMENT, edited));
+    }
+
+    /**
+     * A rolled-back preview still told auto-analysis what it had changed, and those tasks ran
+     * afterwards (#685 is the same fault). It also moved the number headless check-in reads as
+     * "this program was edited".
+     */
+    @Test public void aDryRunLeavesNoTraceOnTheTarget() throws Exception {
+        for (ProgramBuilder b : List.of(sourceBuilder, targetBuilder)) {
+            b.createMemory(".text", "0x401000", 0x100);
+            b.setBytes("0x401000", "55 8b ec c9 c3");
+            b.disassemble("0x401000", 5);
+            b.createFunction("0x401000");
+        }
+        int tx = source.startTransaction("fixture");
+        try {
+            var function = source.getFunctionManager().getFunctionAt(addr(source, 0x401000));
+            function.setNoReturn(true);
+            function.setReturnType(INT, SourceType.USER_DEFINED);
+        } finally { source.endTransaction(tx, true); }
+        target.flushEvents();
+        AutoAnalysisManager analysis = AutoAnalysisManager.getAnalysisManager(target);
+        var field = AutoAnalysisManager.class.getDeclaredField("queue");
+        field.setAccessible(true);
+        var queue = (ghidra.util.datastruct.PriorityQueue<?>) field.get(analysis);
+        assertEquals("fixture starts idle", 0, queue.size());
+        long before = target.getModificationNumber();
+
+        Map<String, Object> preview = merge(true);
+        target.flushEvents();
+
+        assertEquals(Map.of("planned", 1, "applied", 1), preview.get("function_signatures"));
+        assertEquals("analysis tasks left behind", 0, queue.size());
+        assertEquals(before, target.getModificationNumber());
+        assertEquals(target.getName(), preview.get("target"));
+    }
+
+    /** The preview must see edits that are not saved yet, not the last saved version. */
+    @Test public void aDryRunSeesUnsavedEdits() throws Exception {
+        global(source, BASE, ints(4), null);
+        global(target, BASE + 4, INT, "g_dwUnsaved");
+
+        assertTrue("fixture has an edit to undo", target.canUndo());
+        assertSkipped(merge(true), "type_would_evict", "g_dwUnsaved");
+        assertTrue("undo history survives", target.canUndo());
     }
 
     /** A rollback inside somebody else's transaction would undo their work too. */
