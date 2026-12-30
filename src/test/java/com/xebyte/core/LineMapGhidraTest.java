@@ -288,6 +288,30 @@ public class LineMapGhidraTest {
         assertTrue("no line maps outside the body:\n" + facts.get("decompiled_code"), sawOutside);
     }
 
+    /** set_comment defaults to plate, so the docs must be right about where one shows. */
+    @Test
+    public void aPlateCommentShowsOnlyAtTheEntryPointAndItsLinesMapToNothing() {
+        builder.withTransaction(() -> {
+            program.getListing().setComment(builder.addr("0x1000"), CodeUnit.PLATE_COMMENT,
+                "plate at the entry");
+            program.getListing().setComment(builder.addr("0x100e"), CodeUnit.PLATE_COMMENT,
+                "plate inside the body");
+        });
+        Map<String, Object> facts = facts(Set.of("decompiled_code", "line_map"));
+        String body = String.valueOf(facts.get("decompiled_code"));
+        assertFalse("a plate comment inside the body is not rendered:\n" + body,
+            body.contains("plate inside the body"));
+        String[] code = codeLines(facts);
+        for (int i = 0; i < code.length; i++) {
+            if (code[i].contains("plate at the entry")) {
+                assertEquals("the header comment maps to nothing", List.of(),
+                    addresses(lineMap(facts).get(i)));
+                return;
+            }
+        }
+        fail("the entry-point plate is not rendered as the header comment:\n" + body);
+    }
+
     @Test
     public void askingForLineMapAloneDecompilesAndStampsTheLanguage() {
         Map<String, Object> facts = facts(Set.of("line_map"));

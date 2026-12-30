@@ -493,7 +493,8 @@ To comment on lines of the C:
    other visible type.
 4. Call `set_comment(address=..., comment=..., type="pre")`, or `batch_set_comments`
    with the whole list as `decompiler_comments`. `eol` is shown too; the default type,
-   `plate`, is not shown in the C. If `set_comment` is not available, call
+   `plate`, shows in the C only at the entry point, as the function's header comment, never
+   on a line inside it. If `set_comment` is not available, call
    `load_tool_group("comment")` first.
 5. Read the function again to see where the comments landed. Ghidra may show one on a
    nearby line, because one instruction can produce several lines and its comment is
