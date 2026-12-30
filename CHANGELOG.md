@@ -52,6 +52,11 @@ Complete version history for the Ghidra MCP Server project.
   `create_project` while a project is open, now refuse when an open program has edits that
   cannot be saved, and name it. They used to close the project, lose the edits and report
   success. To discard the edits, call `close_program` with `save=false` first.
+- Building the headless Docker image (`docker/Dockerfile`) on non-`x86_64` Linux architectures
+  (such as `linux/arm64` on Apple Silicon) now runs Ghidra's `buildNatives` in the builder stage
+  so the `decompile`, `sleigh`, `demangler_gnu`, and `lzfse` native binaries exist at runtime.
+  Previously the container started and passed health checks, then failed every decompilation with
+  `os/linux_arm_64/decompile does not exist`.
 
 ---
 

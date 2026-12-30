@@ -42,6 +42,23 @@ RUN unzip -q ghidra.zip && \
     rm ghidra.zip && \
     mv ghidra_* ghidra
 
+# Official Ghidra release zips only ship prebuilt native binaries (decompile,
+# sleigh, demangler_gnu, lzfse) for linux_x86_64 and win_x86_64. On other
+# Linux architectures such as linux/arm64 (aarch64), build them in the builder
+# stage so Stage 2 receives the compiled binaries under each module's
+# build/os/<arch>/ directory without shipping a C++ toolchain at runtime.
+RUN set -eux; \
+    if [ "$(uname -m)" != "x86_64" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends \
+            build-essential \
+        && rm -rf /var/lib/apt/lists/*; \
+        (cd /opt/ghidra/support/gradle && ./gradlew --no-daemon buildNatives); \
+        DECOMPILE_BIN="$(find /opt/ghidra/Ghidra/Features/Decompiler/build/os -maxdepth 2 -name decompile -type f -executable | head -n1)"; \
+        test -n "$DECOMPILE_BIN"; \
+        find /opt/ghidra -path '*/build/*' -type d \( -name objs -o -name tmp \) -prune -exec rm -rf {} +; \
+        rm -rf /opt/ghidra/support/gradle/.gradle /opt/ghidra/support/gradle/build /root/.gradle; \
+    fi
+
 # Set Ghidra environment
 ENV GHIDRA_HOME=/opt/ghidra
 ENV PATH="${GHIDRA_HOME}:${PATH}"
