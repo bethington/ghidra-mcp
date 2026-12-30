@@ -332,21 +332,27 @@ public class MergeKeepsNamedGlobalsGhidraTest {
             function.setNoReturn(true);
             function.setReturnType(INT, SourceType.USER_DEFINED);
         } finally { source.endTransaction(tx, true); }
-        target.flushEvents();
         AutoAnalysisManager analysis = AutoAnalysisManager.getAnalysisManager(target);
-        var field = AutoAnalysisManager.class.getDeclaredField("queue");
-        field.setAccessible(true);
-        var queue = (ghidra.util.datastruct.PriorityQueue<?>) field.get(analysis);
-        assertEquals("fixture starts idle", 0, queue.size());
+        var queue = (ghidra.util.datastruct.PriorityQueue<?>) field(analysis, "queue");
+        // Analysis hears of changes on a private queue with its own timer, which flushEvents skips.
+        var events = (ghidra.framework.model.EventQueueID) field(analysis, "eventQueueID");
+        target.flushPrivateEventQueue(events);
+        queue.clear();   // what building the fixture left
         long before = target.getModificationNumber();
 
         Map<String, Object> preview = merge(true);
-        target.flushEvents();
+        target.flushPrivateEventQueue(events);
 
         assertEquals(Map.of("planned", 1, "applied", 1), preview.get("function_signatures"));
         assertEquals("analysis tasks left behind", 0, queue.size());
         assertEquals(before, target.getModificationNumber());
         assertEquals(target.getName(), preview.get("target"));
+    }
+
+    private static Object field(Object owner, String name) throws Exception {
+        var field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
     }
 
     /** The preview must see edits that are not saved yet, not the last saved version. */
