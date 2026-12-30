@@ -352,7 +352,7 @@ class TestCheckoutFileRefreshRemoved(unittest.TestCase):
         # Notifications still fire for interested function URIs.
         self.assertIn("ghidra://function/ls/00001000", emitted)
 
-    def test_callers_notification_uses_capped_limit(self):
+    def test_callers_are_fetched_once_for_notifications(self):
         """Without a tree splice consumer, callers are fetched only for URIs."""
         gets: list[dict] = []
 
@@ -391,7 +391,6 @@ class TestCheckoutFileRefreshRemoved(unittest.TestCase):
         caller_gets = [g for g in gets if g["endpoint"] == "/get_functions"]
         fields_calls = [g for g in caller_gets if g["params"].get("fields") == "callers"]
         self.assertEqual(len(fields_calls), 1)
-        self.assertEqual(fields_calls[0]["params"].get("limit"), 64)
         self.assertEqual(fields_calls[0]["params"].get("fields"), "callers")
         # Target resolution also hits get_functions with fields=entry_point.
         self.assertGreaterEqual(len(caller_gets), 1)

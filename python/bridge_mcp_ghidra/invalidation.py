@@ -468,14 +468,14 @@ def _by_name_uris(program: str | None, kwargs: dict) -> set[str]:
 
 
 async def _caller_entries(program: str | None, kwargs: dict) -> list[dict]:
-    """Caller list capped for notification fan-out (not for tree files)."""
+    """Every caller of the written function; the notification path caps the fan-out."""
     if not program:
         return []
     name = _first(kwargs, "old_name", "name", "function", "function_name")
     address = _first(
         kwargs, "function_address", "address", "entry", "entry_point"
     )
-    params: dict[str, Any] = {"program": program, "limit": _MAX_URI_FANOUT}
+    params: dict[str, Any] = {"program": program}
     if address:
         params["address"] = address
     elif name:

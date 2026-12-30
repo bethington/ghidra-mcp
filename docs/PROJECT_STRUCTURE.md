@@ -116,7 +116,7 @@ The supported cross-platform operator surface is:
 `tools.setup` uses Maven unless `TOOLS_SETUP_BACKEND=gradle` is set. For local
 builds Gradle is the default and needs no Maven install
 (`./gradlew buildExtension -PGHIDRA_INSTALL_DIR=<ghidra>`); CI still builds and
-gates with Maven. The root `CLAUDE.md` "Build & Deploy" section lists which
+gates with Maven. [docs/agents/build-deploy.md](agents/build-deploy.md) lists which
 commands exist only under Maven.
 
 Do not add new documentation that points users at removed wrapper-script

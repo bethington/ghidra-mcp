@@ -1,5 +1,6 @@
 package com.xebyte.offline;
 
+import junit.framework.AssertionFailedError;
 import junit.framework.TestCase;
 
 import java.io.IOException;
@@ -37,9 +38,10 @@ import java.util.stream.Stream;
  *
  * <p>The check is deliberately crude and therefore cheap: for every
  * {@code @McpTool} method, each {@code @Param}'s Java identifier must appear
- * at least once in that method's body. It cannot tell a parameter that is read
- * from one that is read and then ignored, but it catches the whole class of
- * "declared and never mentioned again", which is what all nine were.
+ * at least once in the code of that method's body; a mention in a comment or a
+ * string does not count. It cannot tell a parameter that is read from one that is
+ * read and then ignored, but it catches the whole class of "declared and never
+ * used again", which is what all nine were.
  *
  * <p>Pure source-text -- no Ghidra runtime or program required.
  */
@@ -51,16 +53,6 @@ public class DeadParameterTest extends TestCase {
     // runner that does not set it to the project dir. ProjectSourceTest enforces
     // it repo-wide.
     private static final Path SRC = ProjectSource.mainSourceRoot();
-
-    /**
-     * Files scanned for {@code @McpTool} methods but exempt from the body
-     * check, because their {@code @McpTool} occurrences are not real tools.
-     */
-    private static final Set<String> EXEMPT_FILES = Set.of(
-        // The annotation's own definition. Its javadoc carries a worked
-        // /list_methods example whose parameters have no method body at all.
-        "McpTool.java"
-    );
 
     /**
      * Parameters that are genuinely declared and never read, each with the
@@ -108,13 +100,15 @@ public class DeadParameterTest extends TestCase {
     }
 
     private static final Pattern MCP_TOOL = Pattern.compile("@McpTool\\s*\\(");
+    private static final Pattern METHOD_OPEN = Pattern.compile(
+        "(?:\\s*@[\\w.]+(?:\\s*\\([^()]*\\))?)*[^(){};@]*\\(");
     private static final Pattern PARAM = Pattern.compile("@Param\\s*\\(");
     private static final Pattern TOOL_PATH = Pattern.compile("path\\s*=\\s*\"([^\"]+)\"");
     private static final Pattern PARAM_VALUE = Pattern.compile("value\\s*=\\s*\"([^\"]+)\"");
     private static final Pattern FIRST_STRING = Pattern.compile("\"([^\"]+)\"");
-    /** Trailing part of a parameter declaration: {@code <type> <identifier>} then , or ). */
+    /** Rest of a parameter declaration: modifiers, {@code <type> <identifier>}, then , or ). */
     private static final Pattern DECLARATION = Pattern.compile(
-        "\\A\\s*(?:final\\s+)?[\\w.<>\\[\\],\\s?]+?\\s+(\\w+)\\s*[,)]");
+        "\\A\\s*(?:final\\s+|@[\\w.]+(?:\\s*\\([^()]*\\))?\\s+)*[\\w.<>\\[\\],\\s?]+?\\s+(\\w+)\\s*[,)]");
 
     /**
      * Index of the delimiter closing the one that opens at {@code start}.
@@ -151,58 +145,176 @@ public class DeadParameterTest extends TestCase {
         List<Path> files;
         try (Stream<Path> walk = Files.walk(SRC)) {
             files = walk.filter(p -> p.toString().endsWith(".java"))
-                        .filter(p -> !EXEMPT_FILES.contains(p.getFileName().toString()))
                         .sorted()
                         .toList();
         }
 
         for (Path file : files) {
-            String src = ProjectSource.read(file);
-            Matcher tools = MCP_TOOL.matcher(src);
-            while (tools.find()) {
-                int annClose = matchClose(src, tools.end() - 1, '(', ')');
-                if (annClose < 0) continue;
-                String annotation = src.substring(tools.start(), annClose + 1);
-                Matcher pathMatcher = TOOL_PATH.matcher(annotation);
-                String toolPath = pathMatcher.find() ? pathMatcher.group(1) : "<unknown>";
+            inert.addAll(inertParamsIn(file.getFileName().toString(), ProjectSource.read(file)));
+        }
+        return inert;
+    }
 
-                int sigOpen = src.indexOf('(', annClose);
-                if (sigOpen < 0) continue;
-                int sigClose = matchClose(src, sigOpen, '(', ')');
-                if (sigClose < 0) continue;
-                String signature = src.substring(sigOpen, sigClose + 1);
+    /** Comments and literals. Text blocks come first, or their quotes pair up wrongly. */
+    private static final Pattern NOT_CODE = Pattern.compile(
+        "(?s)\"\"\".*?\"\"\"|\"(?:\\\\.|[^\"\\\\\n])*+\"|'(?:\\\\.|[^'\\\\\n])*+'|//[^\n]*+|/\\*.*?\\*/");
 
-                int bodyOpen = src.indexOf('{', sigClose);
-                if (bodyOpen < 0) continue;
-                int bodyClose = matchClose(src, bodyOpen, '{', '}');
-                if (bodyClose < 0) continue;
-                String body = src.substring(bodyOpen, bodyClose + 1);
+    /** {@code src} with comments and literals blanked out, every other character where it was. */
+    private static String codeOnly(String src) {
+        return NOT_CODE.matcher(src).replaceAll(m -> " ".repeat(m.group().length()));
+    }
 
-                Matcher params = PARAM.matcher(signature);
-                while (params.find()) {
-                    int pClose = matchClose(signature, params.end() - 1, '(', ')');
-                    if (pClose < 0) continue;
-                    String annotationArgs = signature.substring(params.end(), pClose + 1);
-                    Matcher decl = DECLARATION.matcher(signature.substring(pClose + 1));
-                    if (!decl.find()) continue;
-                    String identifier = decl.group(1);
+    /** Fails the test: a tool or parameter that is skipped would be reported as clean. */
+    private static void unreadable(String fileName, String src, int at, String reason) {
+        long line = 1 + src.substring(0, at).chars().filter(c -> c == '\n').count();
+        fail(fileName + ":" + line + ": the dead-parameter scan cannot check this annotation: " + reason);
+    }
 
-                    Matcher named = PARAM_VALUE.matcher(annotationArgs);
-                    String paramName;
-                    if (named.find()) {
-                        paramName = named.group(1);
-                    } else {
-                        Matcher first = FIRST_STRING.matcher(annotationArgs);
-                        paramName = first.find() ? first.group(1) : identifier;
-                    }
+    /** The same check on one file's text. */
+    private static List<Param> inertParamsIn(String fileName, String src) {
+        List<Param> inert = new ArrayList<>();
+        // Structure and reads come from the code; names and paths are literals, so they
+        // come from the source at the same offsets.
+        String code = codeOnly(src);
+        Matcher tools = MCP_TOOL.matcher(code);
+        while (tools.find()) {
+            int annClose = matchClose(code, tools.end() - 1, '(', ')');
+            if (annClose < 0) unreadable(fileName, src, tools.start(), "the annotation is not closed");
+            String annotation = src.substring(tools.start(), annClose + 1);
+            Matcher pathMatcher = TOOL_PATH.matcher(annotation);
+            String toolPath = pathMatcher.find() ? pathMatcher.group(1) : "<unknown>";
 
-                    if (!Pattern.compile("\\b" + Pattern.quote(identifier) + "\\b").matcher(body).find()) {
-                        inert.add(new Param(file.getFileName().toString(), toolPath, paramName, identifier));
-                    }
+            // The method's name and the parenthesis after it, past any other annotation.
+            Matcher method = METHOD_OPEN.matcher(code).region(annClose + 1, code.length());
+            int sigOpen = method.lookingAt() ? method.end() - 1 : -1;
+            if (sigOpen < 0) unreadable(fileName, src, tools.start(), "no method signature follows it");
+            int sigClose = matchClose(code, sigOpen, '(', ')');
+            if (sigClose < 0) unreadable(fileName, src, tools.start(), "the signature is not closed");
+            String signature = src.substring(sigOpen, sigClose + 1);
+            String signatureCode = code.substring(sigOpen, sigClose + 1);
+
+            int bodyOpen = code.indexOf('{', sigClose);
+            if (bodyOpen < 0 || code.substring(sigClose, bodyOpen).contains(";")) {
+                unreadable(fileName, src, tools.start(), "no method body follows it");
+            }
+            int bodyClose = matchClose(code, bodyOpen, '{', '}');
+            if (bodyClose < 0) unreadable(fileName, src, tools.start(), "the body is not closed");
+            String body = code.substring(bodyOpen, bodyClose + 1);
+
+            Matcher params = PARAM.matcher(signatureCode);
+            while (params.find()) {
+                int pClose = matchClose(signatureCode, params.end() - 1, '(', ')');
+                String annotationArgs = signature.substring(params.end(), pClose + 1);
+                Matcher decl = DECLARATION.matcher(signatureCode.substring(pClose + 1));
+                if (!decl.find()) {
+                    unreadable(fileName, src, sigOpen + params.start(), "cannot read the declaration");
+                }
+                String identifier = decl.group(1);
+
+                Matcher named = PARAM_VALUE.matcher(annotationArgs);
+                String paramName;
+                if (named.find()) {
+                    paramName = named.group(1);
+                } else {
+                    Matcher first = FIRST_STRING.matcher(annotationArgs);
+                    paramName = first.find() ? first.group(1) : identifier;
+                }
+
+                if (!Pattern.compile("\\b" + Pattern.quote(identifier) + "\\b").matcher(body).find()) {
+                    inert.add(new Param(fileName, toolPath, paramName, identifier));
                 }
             }
         }
         return inert;
+    }
+
+    /**
+     * A comment or a string that names a parameter does not read it. {@code mask} on
+     * {@code /search_byte_patterns} did nothing for as long as it existed, and this test
+     * passed it because the body said {@code // Parse the pattern and mask} (#627).
+     */
+    public void testACommentOrStringIsNotARead() {
+        String tool = """
+            @McpTool(path = "/probe", description = "mask (hex")
+            public Response probe(
+                    @Param(value = "pattern", description = "bytes") String pattern,
+                    @Param(value = "mask", description = "mask") String mask) {
+                %s
+                return find(pattern);
+            }
+            """;
+        for (String mention : List.of("// Parse the pattern and mask", "/* mask } */",
+                "log(\"no mask {\");", "log('\"'); // mask")) {
+            List<Param> inert = inertParamsIn("Probe.java", tool.formatted(mention));
+            assertEquals(mention, List.of("/probe#mask"), inert.stream().map(Param::key).toList());
+        }
+        assertEquals("a real read counts", List.of(),
+            inertParamsIn("Probe.java", tool.formatted("apply(mask); // the mask")));
+    }
+
+    /** The parser took {@code @SuppressWarnings("unchecked")} for the signature and saw no parameters. */
+    public void testAnAnnotationAfterMcpToolDoesNotHideTheParameters() {
+        for (String annotation : List.of("@SuppressWarnings(\"unchecked\")", "@Deprecated")) {
+            String tool = """
+                @McpTool(path = "/probe")
+                %s
+                public Response probe(@Param(value = "mask") String mask) {
+                    return find();
+                }
+                """.formatted(annotation);
+            assertEquals(annotation, List.of("/probe#mask"),
+                inertParamsIn("Probe.java", tool).stream().map(Param::key).toList());
+        }
+    }
+
+    /** {@code "first '('"} in a description on {@code /set_function_prototype} hid that whole tool. */
+    public void testAnUnbalancedParenthesisInADescriptionDoesNotHideTheParameters() {
+        String tool = """
+            @McpTool(path = "/probe")
+            public Response probe(@Param(value = "mask", description = "before the first '('") String mask) {
+                return find();
+            }
+            """;
+        assertEquals(List.of("/probe#mask"),
+            inertParamsIn("Probe.java", tool).stream().map(Param::key).toList());
+    }
+
+    /** Whatever stands between {@code @Param} and the name, the parameter is still checked. */
+    public void testEveryFormOfDeclarationIsChecked() {
+        for (String type : List.of("String", "final String", "String...", "String[]", "Map<String, Object>",
+                "@Nullable String", "@Deprecated final String", "final @Size(max = 4) String")) {
+            String tool = """
+                @McpTool(path = "/probe")
+                public Response probe(@Param(value = "mask") %s mask, @Param(value = "last") int last) {
+                    return find(last);
+                }
+                """.formatted(type);
+            assertEquals(type, List.of("/probe#mask"),
+                inertParamsIn("Probe.java", tool).stream().map(Param::key).toList());
+        }
+    }
+
+    /** A tool the scan cannot read must fail the test; skipping it would report it as clean. */
+    public void testAToolTheScanCannotReadFails() {
+        Map<String, String> unreadable = new LinkedHashMap<>();
+        unreadable.put("the annotation is not closed", "@McpTool(path = \"/probe\"");
+        unreadable.put("no method signature follows it", "@McpTool(path = \"/probe\") int field;");
+        unreadable.put("the signature is not closed", "@McpTool(path = \"/probe\") R probe(int a");
+        unreadable.put("no method body follows it",
+            "@McpTool(path = \"/probe\") R probe(int a); R other() { return a; }");
+        unreadable.put("the body is not closed", "@McpTool(path = \"/probe\") R probe(int a) { return a;");
+        unreadable.put("cannot read the declaration",
+            "@McpTool(path = \"/probe\") R probe(@Param(value = \"a\") int a = 1) { return a; }");
+        unreadable.forEach((reason, src) -> {
+            String message = null;
+            try {
+                inertParamsIn("Probe.java", "/* a\n   b */\n" + src);
+            } catch (AssertionFailedError expected) {
+                message = expected.getMessage();
+            }
+            assertNotNull("not reported: " + reason, message);
+            assertTrue(message, message.startsWith("Probe.java:3: ") && message.contains(reason));
+        });
     }
 
     /**

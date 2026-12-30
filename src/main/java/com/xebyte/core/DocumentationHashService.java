@@ -1030,6 +1030,8 @@ public class DocumentationHashService {
                             && tgtData.getDataType().isEquivalent(srcDt)) {
                         continue; // already typed identically
                     }
+                    // Typing an import slot would unbind it; see importSlotRejection.
+                    if (!DataTypeService.importSlotsIn(target, addr, srcData.getLength()).isEmpty()) continue;
                     int[] cc = c.get("data_definitions"); cc[0]++;
                     if (!dryRun) {
                         try {

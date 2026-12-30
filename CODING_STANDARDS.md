@@ -63,14 +63,30 @@ tier, and `GhidraRuntimeClasspathGhidraTest` names a missing jar.
 Before relying on a test, make sure it can fail: it is selected by CI, it calls
 the parameters the server actually reads, and its assertion can be false.
 
-*Why:* a wrong parameter name is invisible at runtime. `AnnotationScanner` uses
-the default and returns 200, so ten integration tests passed while asserting
+*Why:* a wrong parameter name was invisible at runtime. `AnnotationScanner` used
+the default and returned 200, so ten integration tests passed while asserting
 nothing. Two security test classes sat in a package CI's glob never selected,
 and had never run until #483.
 
 *Enforced by:* `tests/unit/test_integration_call_contract.py` (every
 integration call's path and parameters against the catalog and schema) and
 `tests/unit/test_ci_java_test_globs.py` (every Java test class is selected).
+
+### 1.5 Refuse a parameter the tool does not have
+
+Never ignore an unknown name. Say which names were wrong and which are valid.
+
+*Why:* unknown parameters were dropped and the call reported success. A wrong
+`category` put a struct in the wrong place (#721), and two program resources
+asked `/get_ui_cursor` for a named program, which it does not take, and served
+the focused one.
+
+*Enforced by:* `AnnotationScanner` and the bridge refuse the call
+(`ParamStrictnessTest`, `tests/unit/test_unknown_arguments.py`).
+`tests/unit/test_in_repo_callers_know_their_parameters.py` checks the bridge's
+own calls (its lookups after a write included), the conformance corpus,
+every request the release gate's YAML regression sends, and calls in the repo's
+tools that write their parameters as literals.
 
 ## 2. One source of truth
 

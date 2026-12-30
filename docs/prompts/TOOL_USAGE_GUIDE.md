@@ -717,8 +717,8 @@ one search instead of one MCP round trip per function.
 
 ```text
 1. decompile_tree_create(program=..., root=..., exclusions=[...])   # registers; no sweep
-2. decompile_tree_run(checkout=..., action="start")                # returns in ms with resource_uri
-3. Poll decompile_tree_status(checkout=...) until phase=complete    # or read STATUS.md on disk
+2. decompile_tree_run(tree=..., action="start")                    # returns in ms with resource_uri
+3. Poll decompile_tree_status(tree=...) until phase=complete        # or read STATUS.md on disk
 4. Grep / Read / Glob under <root>/modules/                   # the tree is the corpus
 5. For a hit: read the file header's uri: ghidra://function/<program>/<address>
    then resources/read that URI for callers and call-site context
@@ -979,6 +979,11 @@ uninitialized, unmapped reserved `EXTERNAL` block with no defined data or code i
 reported as `applicable:false`, `reason:external_linkage_placeholder`. Its
 completeness score is null, rather than a perfect score. Do not create application
 data at such an address to satisfy storage checks.
+
+An import-table slot, a pointer whose reference leads to an `EXTERNAL:` location,
+is reported as `applicable:false`, `reason:import_slot`. Leave its type alone: the
+external reference is what names the calls through it. A write that would clear or
+retype one is refused with `import_slot`.
 
 Imported names are preserved independently of storage applicability. Real GOT
 cells, BSS, initialized or mapped blocks and defined data still need types and

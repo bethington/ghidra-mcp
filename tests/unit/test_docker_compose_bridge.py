@@ -24,8 +24,8 @@ URL surfaces as a bridge that starts and answers nothing, a ``ports:`` entry on
 the wrong service surfaces as an engine error only at ``up``, and a missing
 token surfaces as a container that builds, starts and dies in its own log.
 
-These tests need no Docker daemon, which matters: the daemon is exactly what is
-not available in CI.
+These tests need no Docker daemon, so they run everywhere the unit tier does.
+The ``docker-image`` job in ``tests.yml`` starts the real stack.
 """
 
 from __future__ import annotations

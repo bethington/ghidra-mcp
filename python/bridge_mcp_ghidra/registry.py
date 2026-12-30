@@ -47,12 +47,9 @@ def _build_tool_function(endpoint: str, http_method: str, params_schema: dict):
     # the server genuinely serves -- AnnotationScanner tries the canonical name
     # and then each alias -- and /mcp/schema publishes them as of 7.0.0.
     #
-    # The bridge has to declare them too. MCPServer validates arguments against
-    # this signature with a pydantic model whose `extra` policy is `ignore`, so
-    # an alias the signature does not name was SILENTLY DROPPED here and the
-    # request went out without the value; and when the canonical name was
-    # required, the call was rejected client-side for a spelling the server
-    # accepts. Declaring each alias as an optional parameter and folding it onto
+    # The bridge has to declare them too. A call is checked against this
+    # signature, and an argument it does not name is refused (see
+    # server._refuse_unknown_arguments), alias or not. Declaring each alias as an optional parameter and folding it onto
     # the canonical name is what makes the published contract reachable.
     alias_to_canonical: dict[str, str] = {}
     for _canonical, _pdef in properties.items():

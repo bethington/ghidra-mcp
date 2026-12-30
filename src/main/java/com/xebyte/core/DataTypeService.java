@@ -6,10 +6,14 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressIterator;
+import ghidra.program.model.address.AddressOverflowException;
+import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.data.*;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.mem.MemoryBlock;
+import ghidra.program.model.symbol.ExternalReference;
 import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.SymbolType;
 import ghidra.program.model.symbol.SourceType;
@@ -1008,13 +1012,14 @@ public class DataTypeService {
             // made the guard a speed bump: measured 2026-08-03, a worker hit
             // set_global's refusal four times and then completed the identical
             // write through apply_data_type + rename_symbol + set_comment.
-            // Only relevant when clearExisting is set — without it createData
-            // collides and nothing is destroyed.
-            if (clearExisting) {
-                Response evictionReject = evictionRejection(
-                        program, addr, dataType, 0, false, typeName);
-                if (evictionReject != null) return evictionReject;
-            }
+            // Without clearExisting createData collides with defined data and
+            // destroys nothing, but it still rebinds an import slot that has no
+            // data defined on it, so that half of the gate always applies.
+            Response writeReject = clearExisting
+                    ? evictionRejection(program, addr, dataType, 0, false, typeName)
+                    : importSlotRejection(program, addr, dataType.getLength(), typeName,
+                            "Applying this type");
+            if (writeReject != null) return writeReject;
 
             // Apply the data type through executeWrite: the server's write lock, with
             // transaction commit/rollback handled centrally.
@@ -3441,6 +3446,18 @@ public class DataTypeService {
                     "provenance", provenance.facts);
         }
 
+        // An import slot's identity is its external reference: that is what names the
+        // calls through it. Asking for a type here led agents to retype slots, which
+        // drops the reference, so the audit asks for nothing. The writers refuse the
+        // same addresses (importSlotRejection).
+        if (importReference(program, addr) != null) {
+            return JsonHelper.mapOf("address", addr.toString(), "name", name,
+                    "type", typeName, "length", length, "plate_comment", plateComment,
+                    "xref_count", xrefCount, "issues", issues, "fully_documented", false,
+                    "applicable", false, "reason", "import_slot",
+                    "provenance", provenance.facts);
+        }
+
         // OS-canonical labels (TIB/PEB/KUSER) are fully exempt from the
         // audit — the Microsoft name + the OS-applied type are canonical,
         // and asking the user to write a plate comment for "ExceptionList"
@@ -3856,7 +3873,8 @@ public class DataTypeService {
     /**
      * Shared eviction gate for every writer that clears a byte range before
      * applying a type. Returns a rejection Response when the write would
-     * destroy a named global, or null when it is safe to proceed.
+     * destroy a named global or unbind an import slot, or null when it is safe
+     * to proceed. {@code allowEvict} lifts only the first of the two.
      *
      * There are THREE such writers in this file (`set_global`,
      * `apply_data_type`, `apply_data_classification`) and guarding only one of
@@ -3868,14 +3886,19 @@ public class DataTypeService {
      */
     static Response evictionRejection(Program program, Address addr, DataType type,
                                       int arrayLength, boolean allowEvict, String typeName) {
-        if (type == null || allowEvict) return null;
+        if (type == null) return null;
         int totalLen = arrayLength > 0 ? type.getLength() * arrayLength : type.getLength();
+        if (allowEvict) {
+            return importSlotRejection(program, addr, totalLen, typeName, "Applying this type");
+        }
         return evictionRejection(program, addr, totalLen, typeName, "Applying this type");
     }
 
     /** The same gate for a writer that clears {@code totalLen} bytes without applying a type. */
     static Response evictionRejection(Program program, Address addr, int totalLen,
                                       String typeName, String action) {
+        Response importReject = importSlotRejection(program, addr, totalLen, typeName, action);
+        if (importReject != null) return importReject;
         List<Map<String, Object>> victims = findEvictionVictims(program, addr, totalLen);
         if (victims.isEmpty()) return null;
         return Response.ok(JsonHelper.mapOf(
@@ -3889,6 +3912,85 @@ public class DataTypeService {
                 "message", action + " would clear " + victims.size()
                         + " named global(s) out of existence.",
                 "suggestion", evictionSuggestion(program, addr, victims)
+        ));
+    }
+
+    /**
+     * The reference that binds a data address to an imported symbol, or null when the
+     * address is not an import slot. An instruction can carry an external reference too,
+     * but it is code, not a slot.
+     */
+    static ExternalReference importReference(Program program, Address addr) {
+        if (program.getListing().getInstructionContaining(addr) != null) return null;
+        for (Reference reference : program.getReferenceManager().getReferencesFrom(addr)) {
+            if (reference instanceof ExternalReference external) return external;
+        }
+        return null;
+    }
+
+    /**
+     * Every import slot that a write to {@code totalLen} bytes at {@code addr} would unbind.
+     * Clearing works on whole data units, so a unit the range only touches counts in full.
+     */
+    static List<ExternalReference> importSlotsIn(Program program, Address addr, int totalLen) {
+        Address start = addr;
+        Address end;
+        try {
+            end = addr.addNoWrap(Math.max(totalLen, 1) - 1);
+        } catch (AddressOverflowException e) {
+            end = addr;                          // the write itself will report the bad extent
+        }
+        Data first = program.getListing().getDefinedDataContaining(start);
+        if (first != null) start = first.getMinAddress();
+        Data last = program.getListing().getDefinedDataContaining(end);
+        if (last != null) end = last.getMaxAddress();
+
+        List<ExternalReference> slots = new ArrayList<>();
+        AddressIterator sources = program.getReferenceManager()
+                .getReferenceSourceIterator(new AddressSet(start, end), true);
+        while (sources.hasNext()) {
+            ExternalReference reference = importReference(program, sources.next());
+            if (reference != null) slots.add(reference);
+        }
+        return slots;
+    }
+
+    /** How many slots a refusal lists; one array can cover a whole import table. */
+    private static final int MAX_LISTED_IMPORT_SLOTS = 10;
+
+    /**
+     * Refuses a write that would clear or retype an import slot, or returns null.
+     *
+     * <p>Such a write replaces the slot's external reference with a plain memory
+     * reference, and every call through the slot then decompiles as
+     * {@code (*(code *)&DAT_...)()}. There is no override: {@code allow_evict} is about
+     * named neighbours, and no type is worth the import's identity.
+     */
+    static Response importSlotRejection(Program program, Address addr, int totalLen,
+                                        String typeName, String action) {
+        List<ExternalReference> slots = importSlotsIn(program, addr, totalLen);
+        if (slots.isEmpty()) return null;
+        List<String> listed = new ArrayList<>();
+        for (ExternalReference slot : slots) {
+            if (listed.size() == MAX_LISTED_IMPORT_SLOTS) break;
+            listed.add(slot.getFromAddress() + " (" + slot.getLibraryName() + "::"
+                    + slot.getExternalLocation().getLabel() + ")");
+        }
+        int unlisted = slots.size() - listed.size();
+        return Response.ok(JsonHelper.mapOf(
+                "status", "rejected",
+                "error", "import_slot",
+                "issue", "import_slot",
+                "address", addr.toString(),
+                "type_name", typeName,
+                "import_slots", listed,
+                "import_slot_count", slots.size(),
+                "message", action + " would unbind import slot(s) " + String.join(", ", listed)
+                        + (unlisted > 0 ? " and " + unlisted + " more" : "")
+                        + ". Calls through a slot get the imported name from its external "
+                        + "reference, and this write would remove it.",
+                "suggestion", "Leave import slots as they are: they need no type. For data "
+                        + "next to a slot, use a range that does not touch it."
         ));
     }
 

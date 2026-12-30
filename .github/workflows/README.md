@@ -7,7 +7,7 @@ workflows for GhidraMCP.
 
 | Workflow | Trigger | Runner | Purpose |
 | ---------- | --------- | -------- | --------- |
-| `tests.yml` | Push and pull request to `main`/`dev`/`develop` | GitHub-hosted Ubuntu/Windows | Merge-gating build, unit, offline Java, Pester, and docs checks. |
+| `tests.yml` | Push and pull request to `main`/`dev`/`develop` | GitHub-hosted Ubuntu (x86_64 and ARM64)/Windows | Merge-gating build, unit, offline Java, Docker image, Pester, and docs checks. |
 | `codeql.yml` | Push/PR to `main`/`dev`, weekly schedule | GitHub-hosted | CodeQL security analysis. |
 | `scorecard.yml` | Push to `dev`, weekly schedule, manual | GitHub-hosted | OSSF Scorecard supply-chain score. |
 | `release-regression.yml` | Manual, reusable workflow call, PR label | Self-hosted Windows | Live Ghidra deploy regression. |
