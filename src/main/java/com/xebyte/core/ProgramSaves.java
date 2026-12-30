@@ -201,6 +201,16 @@ public final class ProgramSaves {
     }
 
     /**
+     * Whether {@code program} is an in-memory copy with no file behind it, so that every save
+     * fails. Narrower than {@link #unsaveableReason}, whose {@code canSave()} is also false
+     * for a program upgraded on open, which {@link #saveIfChanged} can save.
+     */
+    static boolean hasNowhereToSave(Program program) {
+        DomainFile df = program.getDomainFile();
+        return df == null || df instanceof DomainFileProxy;
+    }
+
+    /**
      * Save a program's unsaved changes to its DomainFile before its handle is released.
      *
      * <p>Deliberately NOT gated on {@code Program.canSave()}: that is false for a program
@@ -209,7 +219,8 @@ public final class ProgramSaves {
      * endpoint already reported as done; attempting it either saves or says it could not.
      * The save lands in the local working copy only -- a check-in stays explicit.
      *
-     * @return false only when there were changes and they could not be saved
+     * @return false only when there were changes and they could not be saved. They are still
+     *         in {@code program}: releasing it is what loses them.
      */
     public static boolean saveIfChanged(Program program, TaskMonitor monitor) {
         if (program == null || program.isClosed() || !program.isChanged()) {
@@ -217,7 +228,7 @@ public final class ProgramSaves {
         }
         DomainFile df = program.getDomainFile();
         if (df == null) {
-            Msg.error(ProgramSaves.class, "Unsaved changes LOST in " + program.getName()
+            Msg.error(ProgramSaves.class, "Could not save the changes in " + program.getName()
                 + ": it has no project file to save to");
             return false;
         }
@@ -226,7 +237,7 @@ public final class ProgramSaves {
             Msg.info(ProgramSaves.class, "Saved " + df.getPathname() + " before release");
             return true;
         } catch (Exception e) {
-            Msg.error(ProgramSaves.class, "Unsaved changes LOST in " + df.getPathname() + ": "
+            Msg.error(ProgramSaves.class, "Could not save the changes in " + df.getPathname() + ": "
                 + e.getMessage(), e);
             return false;
         }

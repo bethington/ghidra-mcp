@@ -368,6 +368,10 @@ public class HeadlessProgramProvider extends ProjectProgramProvider {
             File projectDir = ref.parentDir;
             String projectName = ref.name;
 
+            String refusal = closeRefusal();
+            if (refusal != null) {
+                return OpenProjectResult.fail(refusal);
+            }
             // Close existing project if any
             if (project != null) {
                 closeProject();
@@ -448,6 +452,10 @@ public class HeadlessProgramProvider extends ProjectProgramProvider {
                             + ": " + e.getMessage());
         }
 
+        String refusal = closeRefusal();
+        if (refusal != null) {
+            return OpenProjectResult.fail(refusal);
+        }
         if (project != null) {
             closeProject();
         }
@@ -497,7 +505,22 @@ public class HeadlessProgramProvider extends ProjectProgramProvider {
     }
 
     /**
-     * Close the current project.
+     * Why the open project must not be closed now, or null when closing it loses nothing.
+     * Saves what can be saved. Every request that closes the project asks this first.
+     */
+    public String closeRefusal() {
+        if (project == null) {
+            return null;
+        }
+        List<String> unsaved = saveAllForRelease();
+        return unsaved.isEmpty() ? null
+            : "The open project '" + getProjectName() + "' was not closed, because edits to these "
+                + "programs cannot be saved and would be lost: " + String.join(", ", unsaved)
+                + ". To discard them, call close_program with save=false on each, then try again.";
+    }
+
+    /**
+     * Close the current project, dropping edits that cannot be saved: see {@link #closeRefusal}.
      */
     public void closeProject() {
         if (ghidraProject != null) {

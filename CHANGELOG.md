@@ -42,6 +42,16 @@ Complete version history for the Ghidra MCP Server project.
   `name_missing_g_prefix` and `missing_plate_comment`, which asked for that write.
 - A failed call now shows the reasons in its `errors` list, up to 1,500 characters.
   `set_variables` gives its reasons only there, so agents saw just "the server reported failure".
+- Opening many programs no longer discards another client's edits. The server keeps at most
+  `GHIDRA_MCP_MAX_CACHED_PROGRAMS` programs open and releases the least recently used one. It
+  did so even when that program's edits could not be saved, as with a versioned file that is
+  not checked out, and only the Ghidra log said "Unsaved changes LOST". Such a program now
+  stays open, above the cap if need be, with a warning in the log. `close_program` with
+  `save=false` still discards the edits.
+- **Behaviour change:** on the headless server, `close_project`, and `open_project` or
+  `create_project` while a project is open, now refuse when an open program has edits that
+  cannot be saved, and name it. They used to close the project, lose the edits and report
+  success. To discard the edits, call `close_program` with `save=false` first.
 
 ---
 
