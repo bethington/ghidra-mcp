@@ -514,6 +514,25 @@ public class AnnotationScannerOfflineTest extends TestCase {
         assertFalse("nothing may run", fixture.fileWritten);
     }
 
+    /**
+     * A tool that declares {@code dry_run} previews by itself, so the scanner must not open a
+     * transaction around it: whatever a user edits meanwhile would be rolled back with it.
+     */
+    public void testAToolWithItsOwnDryRunIsNotWrappedInATransaction() throws Exception {
+        DryRunWriteFixture fixture = new DryRunWriteFixture();
+        Program program = mock(Program.class);
+        ProgramProvider provider = mock(ProgramProvider.class);
+        when(provider.getCurrentProgram()).thenReturn(program);
+        EndpointDef endpoint = null;
+        for (EndpointDef ep : new AnnotationScanner(provider, new Object[] { fixture }).getEndpoints()) {
+            if ("/test_own_dry_run".equals(ep.path())) endpoint = ep;
+        }
+        endpoint.handler().handle(new HashMap<>(), Map.of("dry_run", Boolean.TRUE));
+        assertTrue("the tool was told it is a dry run", fixture.ownDryRun);
+        verify(program, never()).startTransaction(org.mockito.ArgumentMatchers.anyString());
+        verify(program, never()).endTransaction(anyInt(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
     /** Tiny fixture service scanned by {@link #testDryRunHonoredFromJsonBody}. */
     static class DryRunWriteFixture {
         volatile boolean invoked;
@@ -524,6 +543,16 @@ public class AnnotationScannerOfflineTest extends TestCase {
                 @Param(value = "program", defaultValue = "") String program) {
             invoked = true;
             return Response.ok("wrote");
+        }
+
+        volatile boolean ownDryRun;
+
+        @McpTool(path = "/test_own_dry_run", method = "POST",
+                 description = "Fixture: a write that implements dry_run itself")
+        public Response preview(
+                @Param(value = "dry_run", source = ParamSource.BODY, defaultValue = "false") boolean dryRun) {
+            ownDryRun = dryRun;
+            return Response.ok("previewed");
         }
 
         volatile boolean fileWritten;
