@@ -74,10 +74,10 @@ public final class HeadlessLeaseOps implements CheckoutLeases.Ops {
      * The threading strategy's lock does not stop a script, which writes in transactions of its
      * own. The program's lock does: it is refused while a transaction is open, which for a
      * script is its whole run, and no new one starts while it is held. So the check happens
-     * under it. Ghidra will not close a locked program, so the close comes just after, and saves
-     * unless all there is to save is an upgrade on open: an edit committed in between moves the
-     * modification number, is saved, then shows on disk, and the undo is refused. Once closed,
-     * Ghidra itself refuses to undo the checkout of a file that something has opened again.
+     * under it. Ghidra will not close a locked program, so the close comes just after, and the
+     * program is looked at once more: a transaction open by then, or an edit committed since the
+     * check, stops the release with the program still open. Once it is closed, Ghidra itself
+     * refuses to undo the checkout of a file that something has opened again.
      */
     @Override
     public boolean release(String path, long untouchedStamp) {
@@ -98,9 +98,13 @@ public final class HeadlessLeaseOps implements CheckoutLeases.Ops {
             } finally {
                 program.unlock();
             }
-            boolean onlyUpgraded = upgradedOnOpen
-                && program.getModificationNumber() == checkedStamp;
-            provider.releaseCachedProgram(path, !onlyUpgraded);
+            boolean writtenSince = program.getCurrentTransactionInfo() != null
+                || program.getModificationNumber() != checkedStamp
+                || program.isChanged() != upgradedOnOpen;
+            if (writtenSince) {
+                return false;
+            }
+            provider.releaseCachedProgram(path, false);
         }
         if (modifiedOnDisk(path)) {
             return false;

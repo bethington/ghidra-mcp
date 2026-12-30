@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.junit.Assert.*;
@@ -46,7 +47,7 @@ public class CheckoutLeasesGhidraTest {
     private ProjectVersionControl versionControl;
     private HeadlessLeaseOps ops;
     private CheckoutLeases leases;
-    private String afterUnlock;  // an edit to commit once release has let go of the lock
+    private Consumer<Program> afterUnlock;  // a writer that runs once release lets go of the lock
 
     @BeforeClass
     public static void initializeGhidra() {
@@ -210,7 +211,7 @@ public class CheckoutLeasesGhidraTest {
     public void anEditCommittedBeforeTheCloseIsKept() throws Exception {
         Program program = open();
         long untouched = program.getModificationNumber();
-        afterUnlock = "kept";
+        afterUnlock = p -> edit(p, "kept", true);
         assertFalse(ops.release(PATH, untouched));
         afterUnlock = null;
         settle();
@@ -224,12 +225,44 @@ public class CheckoutLeasesGhidraTest {
         Program program = open();
         edit(program, "upgrade", true);
         long untouched = program.getModificationNumber();
-        afterUnlock = "kept";
+        afterUnlock = p -> edit(p, "kept", true);
         assertFalse(ops.release(PATH, untouched));
         afterUnlock = null;
         settle();
         assertSettled(2);
         assertEquals("kept", comment(open()));
+    }
+
+    @Test
+    public void aTransactionOpenedBeforeTheCloseStopsTheRelease() throws Exception {
+        for (boolean upgraded : new boolean[] {false, true}) {
+            for (boolean editsFirst : new boolean[] {false, true}) {
+                String at = "upgraded=" + upgraded + " editsFirst=" + editsFirst;
+                Program program = open();
+                if (upgraded) {
+                    edit(program, "upgrade", true);
+                }
+                int version = file().getLatestVersion();
+                int[] tx = new int[1];
+                afterUnlock = p -> {
+                    tx[0] = p.startTransaction("script");
+                    if (editsFirst) {
+                        p.getListing().setComment(start(p), CommentType.EOL, "early");
+                    }
+                };
+                assertFalse(at, ops.release(PATH, program.getModificationNumber()));
+                afterUnlock = null;
+                assertFalse(at + ": closed under its writer", program.isClosed());
+                program.getListing().setComment(start(program), CommentType.EOL, at);
+                program.endTransaction(tx[0], true);
+
+                settle();
+
+                assertSettled(version + 1);
+                assertEquals(at, comment(open()));
+                settle();
+            }
+        }
     }
 
     @Test
@@ -277,7 +310,7 @@ public class CheckoutLeasesGhidraTest {
                     throw e.getCause();
                 }
                 if (method.getName().equals("unlock")) {
-                    edit(program, afterUnlock, true);
+                    afterUnlock.accept(program);
                 }
                 return result;
             });
