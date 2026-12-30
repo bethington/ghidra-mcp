@@ -17,7 +17,8 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * The rule these pin: an undo destroys work and a check-in only adds a version, so anything
- * that might hold an edit is checked in.
+ * that might hold an edit is checked in. Ghidra refuses to check in a file that holds none,
+ * so that one is released.
  */
 public class CheckoutLeasesTest {
 
@@ -29,10 +30,12 @@ public class CheckoutLeasesTest {
         final Map<String, Long> stamps = new HashMap<>();
         final Set<String> checkedOut = new HashSet<>();
         final Set<String> dirtyOnDisk = new HashSet<>();
+        final Set<String> unsaved = new HashSet<>();
         final List<String> checkins = new ArrayList<>();
         final List<String> releases = new ArrayList<>();
         final List<String> closedCopies = new ArrayList<>();
         boolean failSettle;
+        Runnable beforeRelease = () -> { };
 
         @Override public long modificationStamp(String path) {
             return stamps.getOrDefault(path, CheckoutLeases.NOT_OPEN);
@@ -41,14 +44,23 @@ public class CheckoutLeasesTest {
         @Override public boolean modifiedOnDisk(String path) { return dirtyOnDisk.contains(path); }
         @Override public boolean checkin(String path, String comment) {
             checkins.add(path);
-            if (failSettle) return false;
+            // Ghidra: "File has not been modified since checkout"
+            if (failSettle || !holdsWork(path)) return false;
             checkedOut.remove(path);
             return true;
         }
+        @Override public boolean holdsWork(String path) {
+            return unsaved.contains(path) || dirtyOnDisk.contains(path);
+        }
         @Override public void closeCopy(String path) { closedCopies.add(path); }
-        @Override public boolean release(String path) {
+        @Override public boolean release(String path, long untouchedStamp) {
+            beforeRelease.run();
+            boolean untouched = untouchedStamp != CheckoutLeases.NOT_OPEN
+                && untouchedStamp == modificationStamp(path);
+            if (failSettle || dirtyOnDisk.contains(path) || (unsaved.contains(path) && !untouched)) {
+                return false;
+            }
             releases.add(path);
-            if (failSettle) return false;
             checkedOut.remove(path);
             return true;
         }
@@ -64,6 +76,16 @@ public class CheckoutLeasesTest {
         leases.opened(P, stamp, now);
     }
 
+    private void edit(long stamp) {
+        ops.stamps.put(P, stamp);
+        ops.unsaved.add(P);
+    }
+
+    /** What a dry run leaves behind: the number moves and nothing is changed. */
+    private void rollBack(long stamp) {
+        ops.stamps.put(P, stamp);
+    }
+
     @Test
     public void untouchedProgramIsReleasedNotCheckedIn() {
         open(10, 0);
@@ -76,11 +98,87 @@ public class CheckoutLeasesTest {
     @Test
     public void editedProgramIsCheckedInNotReleased() {
         open(10, 0);
-        ops.stamps.put(P, 11L);
+        edit(11);
         leases.sweep(1);
         leases.sweep(1 + IDLE);
         assertEquals(List.of(P), ops.checkins);
         assertTrue(ops.releases.isEmpty());
+    }
+
+    @Test
+    public void rolledBackEditIsReleasedNotCheckedIn() {
+        open(10, 0);
+        rollBack(11);
+        leases.sweep(1);
+        leases.sweep(1 + IDLE);
+        assertEquals(List.of(P), ops.releases);
+        assertTrue("Ghidra refuses this check-in every time", ops.checkins.isEmpty());
+        assertTrue(leases.leasedPaths().isEmpty());
+        assertEquals(List.of("Released unchanged checkout of " + P), logged);
+    }
+
+    @Test
+    public void rolledBackEditStillRestartsTheIdlePeriod() {
+        open(10, 0);
+        rollBack(11);
+        leases.sweep(IDLE - 1);
+        leases.sweep(IDLE + 1);
+        assertTrue(ops.releases.isEmpty());
+    }
+
+    @Test
+    public void flushReleasesARolledBackEdit() {
+        open(10, 0);
+        rollBack(11);
+        leases.flush(5);
+        assertEquals(List.of(P), ops.releases);
+    }
+
+    @Test
+    public void rollbackAfterAnUnsavedEditIsCheckedIn() {
+        open(10, 0);
+        edit(11);
+        rollBack(12);
+        leases.flush(5);
+        assertEquals(List.of(P), ops.checkins);
+        assertTrue(ops.releases.isEmpty());
+    }
+
+    @Test
+    public void rollbackAfterASavedEditIsCheckedIn() {
+        open(10, 0);
+        ops.dirtyOnDisk.add(P);
+        rollBack(12);
+        leases.flush(5);
+        assertEquals(List.of(P), ops.checkins);
+        assertTrue(ops.releases.isEmpty());
+    }
+
+    /** A write that lands between the decision and the undo must win. */
+    @Test
+    public void editArrivingDuringTheReleaseIsCheckedInLater() {
+        open(10, 0);
+        rollBack(11);
+        ops.beforeRelease = () -> edit(12);
+        leases.flush(5);
+        assertTrue(ops.releases.isEmpty());
+        assertEquals(List.of(P), leases.leasedPaths());
+
+        ops.beforeRelease = () -> { };
+        leases.sweep(6);
+        leases.sweep(6 + IDLE);
+        assertEquals(List.of(P), ops.checkins);
+        assertTrue(ops.releases.isEmpty());
+    }
+
+    /** Opening an old program upgrades it in memory; reading one must not add a version. */
+    @Test
+    public void untouchedProgramUpgradedOnOpenIsReleased() {
+        open(10, 0);
+        ops.unsaved.add(P);
+        leases.sweep(IDLE);
+        assertEquals(List.of(P), ops.releases);
+        assertTrue(ops.checkins.isEmpty());
     }
 
     @Test
@@ -94,7 +192,7 @@ public class CheckoutLeasesTest {
     @Test
     public void eachEditRestartsTheIdlePeriod() {
         open(10, 0);
-        ops.stamps.put(P, 11L);
+        edit(11);
         leases.sweep(IDLE - 1);
         leases.sweep(IDLE + 1);
         assertTrue("edited at IDLE-1, so not idle yet", ops.checkins.isEmpty());
@@ -105,7 +203,7 @@ public class CheckoutLeasesTest {
     @Test
     public void flushCatchesAnEditNoSweepSaw() {
         open(10, 0);
-        ops.stamps.put(P, 11L);
+        edit(11);
         leases.flush(5);
         assertEquals(List.of(P), ops.checkins);
     }
@@ -114,7 +212,7 @@ public class CheckoutLeasesTest {
     @Test
     public void cachedReopenDoesNotHideAnUnseenEdit() {
         open(10, 0);
-        ops.stamps.put(P, 11L);
+        edit(11);
         leases.opened(P, 11, 5);
         leases.sweep(5 + IDLE);
         assertEquals(List.of(P), ops.checkins);
@@ -180,7 +278,7 @@ public class CheckoutLeasesTest {
     @Test
     public void failedSettleKeepsTheLeaseSaysSoAndRetries() {
         open(10, 0);
-        ops.stamps.put(P, 11L);
+        edit(11);
         ops.failSettle = true;
         leases.flush(1);
         assertEquals(List.of(P), leases.leasedPaths());
@@ -195,7 +293,7 @@ public class CheckoutLeasesTest {
     @Test
     public void aFailedRetryNeverFallsBackToUndo() {
         open(10, 0);
-        ops.stamps.put(P, 11L);
+        edit(11);
         ops.failSettle = true;
         leases.flush(1);
         leases.flush(2);

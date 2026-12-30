@@ -62,6 +62,13 @@ Complete version history for the Ghidra MCP Server project.
   `create_project` while a project is open, now refuse when an open program has edits that
   cannot be saved, and name it. They used to close the project, lose the edits and report
   success. To discard the edits, call `close_program` with `save=false` first.
+- With `GHIDRA_MCP_AUTO_CHECKIN_IDLE_SECONDS` set, a dry run no longer leaves its program checked
+  out for good. A rolled-back write counted as an edit, Ghidra refused to check in a file with no
+  changes, and the server logged "Could not settle checkout" at every sweep. A checkout with no
+  saved or unsaved changes is now released. The same applies to one whose edits were already
+  checked in with `keep_checked_out`.
+- The automatic release of an idle checkout now waits while a transaction is open on the program,
+  so it cannot close a program that a script is editing.
 
 ---
 

@@ -20,6 +20,9 @@ import java.util.function.Consumer;
  * held and an extra version costs only a little space, so "changed" is sticky and is set by
  * the program's modification number rather than by watching write endpoints: a script makes
  * its edits in its own transactions, and tracking only the endpoints would have undone those.
+ * The number also moves when a transaction is rolled back, as every dry run is. So "changed"
+ * means only "ask {@link Ops#holdsWork}": a checkout with neither unsaved nor saved changes is
+ * released, because Ghidra refuses to check it in and it would stay checked out forever.
  *
  * <p>Lock order: callers of {@link #sweep} and {@link #flush} hold the threading strategy's
  * global lock first. A writer holding that lock may open a program and land in
@@ -42,11 +45,22 @@ public final class CheckoutLeases {
         /** Whether the local working copy differs from the version it was checked out at. */
         boolean modifiedOnDisk(String path);
 
+        /** Whether the checkout holds anything to check in: unsaved edits or saved ones. */
+        boolean holdsWork(String path);
+
         /** Check in and release. True only if the file is no longer checked out. */
         boolean checkin(String path, String comment);
 
-        /** Discard the open copy and undo the checkout. True only if it is gone. */
-        boolean release(String path);
+        /**
+         * Close the open copy and undo the checkout, unless it holds work. Must check that
+         * itself, with writes shut out: a script can write after {@link #holdsWork} answered.
+         *
+         * @param untouchedStamp the modification number at which the open program is known to
+         *     hold no edit, so unsaved changes at that number are Ghidra's own upgrade on open
+         *     and are discarded; {@link #NOT_OPEN} when it has been touched since
+         * @return true only if the checkout is gone
+         */
+        boolean release(String path, long untouchedStamp);
 
         /** Close a read-only copy, which holds nothing that could be saved. */
         void closeCopy(String path);
@@ -170,11 +184,12 @@ public final class CheckoutLeases {
                 if (!lease.changed) {
                     lease.changed = ops.modifiedOnDisk(path);
                 }
-                boolean settled = lease.changed
+                boolean checkIn = lease.changed && ops.holdsWork(path);
+                boolean settled = checkIn
                         ? ops.checkin(path, "Auto check-in by ghidra-mcp after idle")
-                        : ops.release(path);
+                        : ops.release(path, lease.changed ? NOT_OPEN : lease.stamp);
                 if (settled) {
-                    log.accept((lease.changed ? "Auto checked in " : "Released unchanged checkout of ")
+                    log.accept((checkIn ? "Auto checked in " : "Released unchanged checkout of ")
                             + path);
                     leases.remove(path);
                 } else {
