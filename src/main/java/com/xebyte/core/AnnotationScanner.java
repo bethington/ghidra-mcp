@@ -295,7 +295,10 @@ public class AnnotationScanner {
                         + "works on files, the server or another service), so a rollback could not undo "
                         + "it. Nothing was done.");
                 }
-                if (isWrite && isDryRunRequested(query, body) && programProvider != null) {
+                // A tool with its own dry_run previews by itself. Wrapping it as well would hold a
+                // transaction open on the current program, which may not even be the one it writes.
+                if (isWrite && isDryRunRequested(query, body) && programProvider != null
+                        && !declaresParam(bindings, "dry_run")) {
                     Program program = resolveProgramForDryRun(bindings, query, body);
                     if (program != null) {
                         // Ghidra nests by counting entries on ONE transaction, so an inner

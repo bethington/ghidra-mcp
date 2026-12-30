@@ -351,7 +351,7 @@ benchmark binary in the active project — that is why they are opt-in.
 | Live Headless Tier (real Ghidra) | **Yes** | Builds the extension, starts the headless server, calls its tools through the bridge and compares the program before and after each write (`tests/live/`) |
 | Pester | **Yes** | `tests/pester/Run-Tests.ps1 -CI` |
 | Documentation Quality | **Yes** | markdownlint over every tracked `.md`, using `.markdownlint-cli2.jsonc` |
-| Build Status | **Yes** | Aggregate of the seven above — this is the check to watch |
+| Build Status | **Yes** | Aggregate of every gating job — this is the check to watch |
 | Code Quality | No | flake8 and black, advisory: every step ends in `\|\| true` |
 | CodeQL | No | Separate workflow; static analysis for Java and Python, findings land in the Security tab |
 

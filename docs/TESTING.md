@@ -219,6 +219,8 @@ runners:
 - Python unit tests across Python 3.10 to 3.13 on Linux, plus a Windows run.
 - The offline HTTP tier: `tests/offline/` and the read-only integration file
   replayed against the fake server.
+- The Docker stack, built and started on x86_64 and on ARM64, then required to
+  return decompiled C (`tools/docker_smoke_test.py`).
 - Pester setup tests on Windows.
 - Documentation linting.
 - Code quality (flake8, black), advisory and non-blocking.

@@ -453,6 +453,55 @@ jobs:
         name: pester-results
         path: tests/pester/pester-results.xml
 
+  docker-image:
+    # Until #760 nothing here built the Docker images, and the ARM64 one could
+    # not decompile: Ghidra's release zip has Linux native binaries for x86_64
+    # only. The container still started and passed its health check, and the
+    # failing calls returned HTTP 200, so tools/docker_smoke_test.py reads the C.
+    #
+    # Both runners are native. Under QEMU the ARM64 build would compile Ghidra's
+    # C++ in emulation. No fail-fast: one architecture failing alone is the
+    # finding, so the other must still report.
+    name: Docker Image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - arch: x86_64
+          runner: ubuntu-24.04
+        - arch: aarch64
+          runner: ubuntu-24.04-arm
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4
+
+    - name: Create a token for this run
+      run: |
+        token=$(openssl rand -hex 32)
+        echo "::add-mask::$token"
+        echo "GHIDRA_MCP_AUTH_TOKEN=$token" >> "$GITHUB_ENV"
+
+    # A runner label that stopped meaning ARM64 would leave two x86_64 jobs, and
+    # the one that matters would pass without testing anything.
+    - name: Check the runner architecture
+      run: test "$(uname -m)" = "${{ matrix.arch }}"
+
+    # The stack from docker/README.md's quick start, bridge included. --wait
+    # fails the step if either container does not become healthy.
+    - name: Build and start the stack
+      working-directory: docker
+      run: docker compose up -d --build --wait --wait-timeout 300
+
+    - name: Decompile a program
+      run: python3 -m tools.docker_smoke_test
+
+    - name: Show container logs
+      if: failure()
+      working-directory: docker
+      run: docker compose logs --no-color --tail 200
+
   live-headless:
     # Every other job here tests pieces: mocks, a fake server, in-process Ghidra. This one
     # starts the server we ship, calls its tools through the real bridge, and compares the
@@ -513,13 +562,13 @@ jobs:
   build-status:
     name: Build Status
     runs-on: ubuntu-latest
-    needs: [ java-build, python-tests, python-tests-windows, offline-http-tier, live-headless, pester-tests, markdown-lint, code-quality ]
+    needs: [ java-build, python-tests, python-tests-windows, offline-http-tier, live-headless, pester-tests, markdown-lint, code-quality, docker-image ]
     if: always()
 
     steps:
     - name: Report Status
       run: |
-        if [ "${{ needs.java-build.result }}" = "success" ] && [ "${{ needs.python-tests.result }}" = "success" ] && [ "${{ needs.python-tests-windows.result }}" = "success" ] && [ "${{ needs.offline-http-tier.result }}" = "success" ] && [ "${{ needs.live-headless.result }}" = "success" ] && [ "${{ needs.pester-tests.result }}" = "success" ] && [ "${{ needs.markdown-lint.result }}" = "success" ] && [ "${{ needs.code-quality.result }}" = "success" ]; then
+        if [ "${{ needs.java-build.result }}" = "success" ] && [ "${{ needs.python-tests.result }}" = "success" ] && [ "${{ needs.python-tests-windows.result }}" = "success" ] && [ "${{ needs.offline-http-tier.result }}" = "success" ] && [ "${{ needs.live-headless.result }}" = "success" ] && [ "${{ needs.pester-tests.result }}" = "success" ] && [ "${{ needs.markdown-lint.result }}" = "success" ] && [ "${{ needs.code-quality.result }}" = "success" ] && [ "${{ needs.docker-image.result }}" = "success" ]; then
           echo "✅ All tests passed"
           exit 0
         else

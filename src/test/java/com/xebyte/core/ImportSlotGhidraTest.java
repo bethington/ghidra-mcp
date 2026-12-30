@@ -175,7 +175,9 @@ public class ImportSlotGhidraTest {
             } finally { source.endTransaction(tx, true); }
             var merge = new DocumentationHashService(new HeadlessProgramProvider(),
                     new DirectThreadingStrategy(), new BinaryComparisonService());
-            data(merge.mergeProgramDocumentation(source, program, false));
+            Map<String, Object> result = data(merge.mergeProgramDocumentation(source, program, false));
+            String skipped = String.valueOf(result.get("data_definitions_skipped"));
+            assertTrue(skipped, skipped.contains("reason=import_slot") && skipped.contains("win2Unicode"));
         } finally { sourceBuilder.dispose(); }
         assertStillBound(SLOT);
         assertEquals("int", program.getListing().getDefinedDataAt(addr(ORDINARY)).getDataType().getName());

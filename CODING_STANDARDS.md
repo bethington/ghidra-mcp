@@ -157,11 +157,13 @@ the same check, not only the first one someone thought of.
 
 *Why:* the eviction guard first covered `set_global` only. A worker hit the
 refusal four times, then finished the same write with `apply_data_type` and
-`rename_symbol`.
+`rename_symbol`. `merge_program_documentation` had no guard either, and deleted
+named globals while counting them as applied.
 
-*Enforced by:* `set_global`, `apply_data_type` and `apply_data_classification`
-all call `evictionRejection`. A new clearing writer must too; review is the
-check.
+*Enforced by:* `ClearingWritersAreGuardedTest` fails for a method that calls
+`clearCodeUnits` without calling the eviction guard first, or being exempted
+with a reason. It cannot tell whether the answer is obeyed; that needs a
+real-Ghidra test for the writer, such as `MergeKeepsNamedGlobalsGhidraTest`.
 
 ### 3.2 A refusal never names its override
 

@@ -13,6 +13,8 @@ Complete version history for the Ghidra MCP Server project.
 - Every pull request now runs the live headless tier (`tests/live/`): it starts the headless
   server on a real Ghidra, calls its tools through the bridge, and checks that each write makes
   the changes it should and no others. A new headless tool needs a live case or a stated reason.
+- `python -m tools.docker_smoke_test` checks that a running headless Docker stack can decompile,
+  which a healthy container does not prove. CI builds the stack and runs it on `x86_64` and ARM64.
 
 ### Fixed
 
@@ -65,6 +67,16 @@ Complete version history for the Ghidra MCP Server project.
 - `audit_global`, `audit_globals_in_function` and `analyze_global_completeness` report an import
   slot as `applicable: false`, `reason: import_slot`, instead of listing `untyped`,
   `name_missing_g_prefix` and `missing_plate_comment`, which asked for that write.
+- `merge_program_documentation` no longer deletes a named global in the target. An array or
+  struct in the source that covered one, or a smaller type inside one, removed its type and data
+  and was counted as applied. Source data over a function's code replaced its instructions the same
+  way. Those items are now left out and listed in `data_definitions_skipped` with what each would
+  have destroyed, as are import slots, which were skipped without a word.
+- `merge_program_documentation` no longer clears data and then fails to replace it, and an
+  `undefined` item in the source no longer replaces a type that covers its address.
+- `merge_program_documentation` with `dry_run=true` now runs the real merge on a temporary copy of
+  the target, so its counts and skips are the ones the real run gives and the open program is not
+  touched. It refuses while another transaction is open on the target.
 - A failed call now shows the reasons in its `errors` list, up to 1,500 characters.
   `set_variables` gives its reasons only there, so agents saw just "the server reported failure".
 - Opening many programs no longer discards another client's edits. The server keeps at most
@@ -77,6 +89,18 @@ Complete version history for the Ghidra MCP Server project.
   `create_project` while a project is open, now refuse when an open program has edits that
   cannot be saved, and name it. They used to close the project, lose the edits and report
   success. To discard the edits, call `close_program` with `save=false` first.
+- With `GHIDRA_MCP_AUTO_CHECKIN_IDLE_SECONDS` set, a dry run no longer leaves its program checked
+  out until the server restarts or the program is really edited. A rolled-back write counted as an edit, Ghidra refused to check in a file with no
+  changes, and the server logged "Could not settle checkout" at every sweep. A checkout with no
+  saved or unsaved changes is now released. The same applies to one whose edits were already
+  checked in with `keep_checked_out`.
+- The automatic release of an idle checkout now waits while a transaction is open on the program,
+  so it cannot close a program that a script is editing.
+- Building the headless Docker image (`docker/Dockerfile`) on non-`x86_64` Linux architectures
+  (such as `linux/arm64` on Apple Silicon) now runs Ghidra's `buildNatives` in the builder stage
+  so the `decompile`, `sleigh`, `demangler_gnu`, and `lzfse` native binaries exist at runtime.
+  Previously the container started and passed health checks, then failed every decompilation with
+  `os/linux_arm_64/decompile does not exist`.
 
 ---
 
