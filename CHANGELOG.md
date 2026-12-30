@@ -79,6 +79,9 @@ Complete version history for the Ghidra MCP Server project.
   so the `decompile`, `sleigh`, `demangler_gnu`, and `lzfse` native binaries exist at runtime.
   Previously the container started and passed health checks, then failed every decompilation with
   `os/linux_arm_64/decompile does not exist`.
+- On an architecture Ghidra has no native binaries for, such as `ppc64le` or `s390x`, that build
+  now stops at once and names the architecture. On ARM64, a failed `apt-get` stops the build where
+  it happened instead of showing up later as a missing C++ toolchain.
 
 ---
 

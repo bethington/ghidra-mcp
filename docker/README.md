@@ -115,6 +115,17 @@ Both build from the repository root as context. `Dockerfile.bridge` copies
 top-level `README.md` is not decoration, hatchling reads it and the wheel build
 fails without it.
 
+### Supported architectures
+
+The image builds on `x86_64` and on ARM64 (`aarch64`), which includes Docker on
+Apple Silicon. Any other architecture stops at the first build step with an
+error that names it.
+
+Ghidra's release zip has Linux native binaries for `x86_64` only, so an ARM64
+build compiles them, the decompiler included. That makes the first ARM64 build
+slower, and it downloads Gradle from `services.gradle.org` as well as Ghidra.
+Docker caches the result until the Ghidra version or an earlier step changes.
+
 ### Build with Maven
 
 These two are **Maven-only**: `headless` and `docker` are `pom.xml` profiles and
