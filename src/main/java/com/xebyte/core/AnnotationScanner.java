@@ -248,7 +248,13 @@ public class AnnotationScanner {
     private EndpointDef.EndpointHandler createHandler(Object service, Method method,
             McpTool tool, ParamBinding[] bindings) {
         boolean isWrite = "POST".equalsIgnoreCase(tool.method());
+        Set<String> known = knownParams(tool, bindings, isWrite);
         return (query, body) -> {
+            // First, because an unknown name may be a misspelled `program`.
+            Response unknown = unknownParamRejection(tool.path(), known, query, body);
+            if (unknown != null) {
+                return unknown;
+            }
             // Pooled HTTP threads: clear on entry so a prior request that somehow
             // skipped its finally cannot stamp this response with a stale program.
             ServiceUtils.clearResolvedProgramName();
@@ -449,6 +455,40 @@ public class AnnotationScanner {
         out.put("program", name);
         out.putAll(parsed);
         return Response.ok(out);
+    }
+
+    /** Every spelling a call to this tool may use, canonical names first in declared order. */
+    private static Set<String> knownParams(McpTool tool, ParamBinding[] bindings, boolean isWrite) {
+        Set<String> known = new LinkedHashSet<>();
+        List<String> aliases = new ArrayList<>();
+        for (ParamBinding binding : bindings) {
+            if (binding == null) continue;
+            known.add(binding.param.value());
+            if (binding.aliases != null) aliases.addAll(List.of(binding.aliases));
+        }
+        known.addAll(aliases);
+        if (isWrite) known.add("dry_run");
+        // /open_project documents two GUI-only parameters that the headless server ignores.
+        known.addAll(ManualToolDescriptors.documentedParams(tool.path()));
+        return known;
+    }
+
+    /**
+     * A refusal naming the parameters this tool does not have, or null when it has them all.
+     * An unknown one used to be dropped and the call reported success, so a misspelled
+     * argument looked as if it had worked (#721).
+     */
+    private static Response unknownParamRejection(String path, Set<String> known,
+            Map<String, String> query, Map<String, Object> body) {
+        Set<String> unknown = new TreeSet<>();
+        if (query != null) unknown.addAll(query.keySet());
+        if (body != null) unknown.addAll(body.keySet());
+        unknown.removeAll(known);
+        unknown.remove("");
+        if (unknown.isEmpty()) return null;
+        return Response.err("Unknown parameter(s) for " + path + ": " + String.join(", ", unknown)
+            + ". Nothing was done. " + (known.isEmpty() ? "It takes no parameters."
+                : "Valid parameters: " + String.join(", ", known)));
     }
 
     /** A tool that takes {@code dry_run} itself implements its own preview. */

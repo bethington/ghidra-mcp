@@ -651,7 +651,7 @@
       "servers": [
         "headless"
       ],
-      "description": "Close the currently open project"
+      "description": "Save the open programs and close the currently open project. Refused while a program has edits that cannot be saved; close_program with save=false discards them."
     },
     {
       "path": "/compare_programs_documentation",

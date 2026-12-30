@@ -10,9 +10,21 @@ Complete version history for the Ghidra MCP Server project.
 
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
+- `python -m tools.docker_smoke_test` checks that a running headless Docker stack can decompile,
+  which a healthy container does not prove. CI builds the stack and runs it on `x86_64` and ARM64.
 
 ### Fixed
 
+- **Behaviour change:** a call that names a parameter the tool does not have is refused, and
+  the error lists the ones it has. It used to be ignored: the call ran without the value and
+  usually reported success, so with one program open a misspelled `program` ran on that one. The
+  bridge and the server both check, facade mode already did, and tool schemas now say
+  `additionalProperties: false`. `dry_run` on a GET route, which never had any effect, is refused
+  as well.
+- The `ghidra://program/{program}/index` resource describes the program in its URI, and the
+  function index takes its total from that program. Both used the focused one, whichever that
+  was, and got no answer on headless. The index now has the fields of `get_metadata`: for
+  example, `name` is `program_name` and `path` is gone.
 - A function can be named by its namespaces, `Class::Method`, in every tool that takes a
   function name or address. It used to fail with "Unknown address space" (#737). The innermost
   namespaces are enough when they identify one function.
@@ -52,6 +64,21 @@ Complete version history for the Ghidra MCP Server project.
   touched. It refuses while another transaction is open on the target.
 - A failed call now shows the reasons in its `errors` list, up to 1,500 characters.
   `set_variables` gives its reasons only there, so agents saw just "the server reported failure".
+- Opening many programs no longer discards another client's edits. The server keeps at most
+  `GHIDRA_MCP_MAX_CACHED_PROGRAMS` programs open and releases the least recently used one. It
+  did so even when that program's edits could not be saved, as with a versioned file that is
+  not checked out, and only the Ghidra log said "Unsaved changes LOST". Such a program now
+  stays open, above the cap if need be, with a warning in the log. `close_program` with
+  `save=false` still discards the edits.
+- **Behaviour change:** on the headless server, `close_project`, and `open_project` or
+  `create_project` while a project is open, now refuse when an open program has edits that
+  cannot be saved, and name it. They used to close the project, lose the edits and report
+  success. To discard the edits, call `close_program` with `save=false` first.
+- Building the headless Docker image (`docker/Dockerfile`) on non-`x86_64` Linux architectures
+  (such as `linux/arm64` on Apple Silicon) now runs Ghidra's `buildNatives` in the builder stage
+  so the `decompile`, `sleigh`, `demangler_gnu`, and `lzfse` native binaries exist at runtime.
+  Previously the container started and passed health checks, then failed every decompilation with
+  `os/linux_arm_64/decompile does not exist`.
 
 ---
 

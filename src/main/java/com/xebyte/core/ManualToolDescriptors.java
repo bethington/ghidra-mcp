@@ -98,6 +98,13 @@ public final class ManualToolDescriptors {
     /** Keyed by path. Built once; entries never mutate after class init. */
     private static final Map<String, AnnotationScanner.ToolDescriptor> ALL = buildAll();
 
+    /** Names of the parameters {@code path} is documented here to take; empty if it is not listed. */
+    static List<String> documentedParams(String path) {
+        AnnotationScanner.ToolDescriptor descriptor = ALL.get(path);
+        return descriptor == null ? List.of()
+            : descriptor.params().stream().map(AnnotationScanner.ParamDescriptor::name).toList();
+    }
+
     private static Map<String, AnnotationScanner.ToolDescriptor> buildAll() {
         Map<String, AnnotationScanner.ToolDescriptor> m = new LinkedHashMap<>();
         add(m, "/check_connection", "GET", "utility",

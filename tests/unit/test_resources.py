@@ -21,6 +21,7 @@ from bridge_mcp_ghidra.resources import (  # noqa: E402
     function_by_name_resource,
     function_bundle_resource,
     function_index_resource,
+    program_index_resource,
     function_search_resource,
     parse_function_hit,
     program_changes_resource,
@@ -181,6 +182,14 @@ class TestResourceHandlers(unittest.TestCase):
         )
         self.assertEqual(body["uri_template"], "ghidra://function/ls/{address}")
 
+    def test_program_index_describes_the_program_in_the_uri(self):
+        """It asked /get_ui_cursor, which answers for the focused program instead."""
+        read = AsyncMock(return_value=json.dumps({"program_name": "ls"}))
+        with patch("bridge_mcp_ghidra.resources._read_async", new=read):
+            body = json.loads(_run(program_index_resource("ls")))
+        read.assert_awaited_once_with("/get_metadata", program="ls")
+        self.assertEqual(body["program_name"], "ls")
+
     def test_function_index_marks_truncation_from_program_info(self):
         rows = [
             {"name": f"f{i}", "address": f"{i:08x}"}
@@ -190,8 +199,9 @@ class TestResourceHandlers(unittest.TestCase):
         async def fake_read(endpoint, **params):
             if endpoint == "/find_functions":
                 return json.dumps({"functions": rows, "count": len(rows)})
-            if endpoint == "/get_ui_cursor":
-                return json.dumps({"name": "ls", "function_count": 25514})
+            if endpoint == "/get_metadata":
+                self.assertEqual(params, {"program": "ls"})
+                return json.dumps({"program_name": "ls", "function_count": 25514})
             raise AssertionError(endpoint)
 
         with patch(

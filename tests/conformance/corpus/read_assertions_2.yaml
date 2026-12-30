@@ -94,11 +94,11 @@ tool_cases:
   # ---- function detail -----------------------------------------------------
   # `limit` here was declared String while 36 sibling tools declared int, so
   # passing a number failed on this tool alone. Pinned at the protocol level.
-  - tool: get_functions
+  - tool: find_functions
     name: curated_limit_is_numeric
     tier: read
     snapshot: false
-    args: { address: "0x10001000", limit: 10 }
+    args: { limit: 10 }
     assert:
       no_error: true
       not_contains: ["validation error", "should be a valid string"]

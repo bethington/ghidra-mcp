@@ -105,6 +105,10 @@ public class HeadlessManagementService {
         if (parent == null) return Response.err(FILE_ROOT_DENY);
         parentDir = parent.getPath();
         try {
+            String refusal = programProvider.closeRefusal();
+            if (refusal != null) {
+                return Response.err(refusal);
+            }
             boolean ok = programProvider.createProject(parentDir, name);
             if (ok) {
                 // The marker file, not parentDir/name: that is Ghidra's locator form and
@@ -224,10 +228,17 @@ public class HeadlessManagementService {
                 : ("Failed to open project: " + projectPath));
     }
 
-    @McpTool(path = "/close_project", dryRun = false, method = "POST", description = "Close the currently open project", category = "headless", access = ToolAccess.DESTRUCTIVE)
+    @McpTool(path = "/close_project", dryRun = false, method = "POST",
+            description = "Save the open programs and close the currently open project. Refused while a "
+                + "program has edits that cannot be saved; close_program with save=false discards them.",
+            category = "headless", access = ToolAccess.DESTRUCTIVE)
     public Response closeProject() {
         if (!programProvider.hasProject()) {
             return Response.err("No project currently open");
+        }
+        String refusal = programProvider.closeRefusal();
+        if (refusal != null) {
+            return Response.err(refusal);
         }
         String projectName = programProvider.getProjectName();
         programProvider.closeProject();

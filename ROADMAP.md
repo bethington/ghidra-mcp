@@ -12,7 +12,7 @@ part that lets someone stop waiting.
 
 _Last updated: 2026-11-24, against `dev` after 7.1.0. For the tool inventory see
 [`tests/endpoints.json`](tests/endpoints.json); for architecture see
-[`CLAUDE.md`](CLAUDE.md); for how to build and test see
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); for how to build and test see
 [`CONTRIBUTING.md`](CONTRIBUTING.md)._
 
 ## Guiding principles

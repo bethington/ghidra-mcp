@@ -8,16 +8,19 @@ import com.xebyte.core.ProjectProgramProvider;
 import com.xebyte.core.Response;
 import com.xebyte.core.UnsavedRecoveryException;
 import com.xebyte.headless.HeadlessProgramProvider;
+import ghidra.framework.data.DomainFileProxy;
 import ghidra.framework.model.DomainFile;
 import ghidra.framework.model.DomainFolder;
 import ghidra.framework.model.Project;
 import ghidra.framework.model.ProjectData;
 import ghidra.program.model.listing.Program;
+import ghidra.util.ReadOnlyException;
 import ghidra.util.task.TaskMonitor;
 import org.junit.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -227,6 +230,132 @@ public class ProjectProgramProviderTest {
         verify(target).release(any());
         verify(orig, never()).release(any());
         assertArrayEquals(new Program[] {orig}, f.getAllOpenPrograms());
+    }
+
+    // ---------------------------------------------------------------- eviction
+
+    /** Opens {@code count} clean programs, as a read-only sweep by another client does. */
+    private static List<Program> sweep(Fixture f, String folder, int count) throws Exception {
+        List<Program> opened = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            opened.add(f.file(folder + "/p" + i));
+            f.getProgram(folder + "/p" + i);
+        }
+        return opened;
+    }
+
+    /** An edited in-memory copy of a versioned file that is not checked out. */
+    private static Program editedCopy(Fixture f, String path) throws Exception {
+        Program p = f.file(path);
+        DomainFileProxy proxy = mock(DomainFileProxy.class);
+        when(proxy.getPathname()).thenReturn(path);
+        doThrow(new ReadOnlyException("Location does not exist for a save operation!"))
+            .when(proxy).save(any(TaskMonitor.class));
+        when(p.getDomainFile()).thenReturn(proxy);
+        when(p.isChanged()).thenReturn(true);
+        return p;
+    }
+
+    @Test
+    public void evictionSavesAndReleasesAChangedProgram() throws Exception {
+        Fixture f = new Fixture();
+        Program edited = f.file("/fw/edited");
+        DomainFile file = edited.getDomainFile();
+        AtomicBoolean changed = new AtomicBoolean(true);
+        when(edited.isChanged()).thenAnswer(inv -> changed.get());
+        doAnswer(inv -> {
+            changed.set(false);
+            return null;
+        }).when(file).save(any(TaskMonitor.class));
+        f.getProgram("/fw/edited");
+
+        sweep(f, "/sweep", ProjectProgramProvider.MAX_CACHED_PROGRAMS);
+
+        verify(file).save(any(TaskMonitor.class));
+        verify(edited).release(any());
+        assertEquals(ProjectProgramProvider.MAX_CACHED_PROGRAMS, f.getAllOpenPrograms().length);
+    }
+
+    /** Found live: a read-only sweep over 19 programs evicted another client's edited one. */
+    @Test
+    public void evictionKeepsEditsItCannotSaveAndEvictsTheNextProgramInstead() throws Exception {
+        Fixture f = new Fixture();
+        Program edited = editedCopy(f, "/Mods/D2Common.dll");
+        f.getProgram("/Mods/D2Common.dll");
+
+        List<Program> clean = sweep(f, "/sweep", 2 * ProjectProgramProvider.MAX_CACHED_PROGRAMS);
+
+        verify(edited, never()).release(any());
+        assertSame(edited, f.getProgram("/Mods/D2Common.dll"));
+        verify(clean.get(0)).release(any());
+        assertEquals(ProjectProgramProvider.MAX_CACHED_PROGRAMS, f.getAllOpenPrograms().length);
+
+        assertTrue("save=false still discards", f.closeProgram(edited, false));
+        verify(edited).release(any());
+    }
+
+    /** A file that looked writable: only the attempt shows that it cannot be saved. */
+    @Test
+    public void evictionKeepsAProgramWhoseSaveFails() throws Exception {
+        Fixture f = new Fixture();
+        Program edited = f.file("/fw/edited");
+        DomainFile file = edited.getDomainFile();
+        when(edited.canSave()).thenReturn(true);
+        when(edited.isChanged()).thenReturn(true);
+        doThrow(new java.io.IOException("disk full"))
+            .when(file).save(any(TaskMonitor.class));
+        f.getProgram("/fw/edited");
+
+        sweep(f, "/sweep", ProjectProgramProvider.MAX_CACHED_PROGRAMS);
+
+        verify(file).save(any(TaskMonitor.class));
+        verify(edited, never()).release(any());
+        assertSame(edited, f.getProgram("/fw/edited"));
+        assertEquals(ProjectProgramProvider.MAX_CACHED_PROGRAMS, f.getAllOpenPrograms().length);
+    }
+
+    @Test(timeout = 60_000)
+    public void evictionExceedsTheCapWhenNothingCanBeSaved() throws Exception {
+        Fixture f = new Fixture();
+        int count = ProjectProgramProvider.MAX_CACHED_PROGRAMS + 3;
+        List<Program> edited = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            edited.add(editedCopy(f, "/fw/e" + i));
+            f.getProgram("/fw/e" + i);
+        }
+
+        assertEquals(count, f.getAllOpenPrograms().length);
+        for (Program p : edited) {
+            verify(p, never()).release(any());
+        }
+
+        // Once the edits are gone the cache shrinks back to its cap.
+        for (Program p : edited) {
+            when(p.isChanged()).thenReturn(false);
+        }
+        sweep(f, "/sweep", 1);
+        assertEquals(ProjectProgramProvider.MAX_CACHED_PROGRAMS, f.getAllOpenPrograms().length);
+    }
+
+    /** The save can wait on analysis for seconds; a request may pick the program up meanwhile. */
+    @Test
+    public void evictionKeepsAProgramRequestedWhileItWasBeingSaved() throws Exception {
+        Fixture f = new Fixture();
+        Program edited = f.file("/fw/edited");
+        DomainFile file = edited.getDomainFile();
+        AtomicBoolean changed = new AtomicBoolean(true);
+        when(edited.isChanged()).thenAnswer(inv -> changed.get());
+        doAnswer(inv -> {
+            changed.set(false);
+            assertSame(edited, f.getProgram("/fw/edited"));
+            return null;
+        }).when(file).save(any(TaskMonitor.class));
+        f.getProgram("/fw/edited");
+
+        sweep(f, "/sweep", ProjectProgramProvider.MAX_CACHED_PROGRAMS);
+
+        verify(edited, never()).release(any());
+        assertEquals(ProjectProgramProvider.MAX_CACHED_PROGRAMS, f.getAllOpenPrograms().length);
     }
 
     // --------------------------------------------------------------- switching

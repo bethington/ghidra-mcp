@@ -1382,7 +1382,7 @@ def _find_benchmark_function(repo_root: Path, mcp_url: str, *, require_variable:
 def run_benchmark_read_test(repo_root: Path, mcp_url: str) -> None:
     address = _find_benchmark_function(repo_root, mcp_url)
     read_calls = [
-        ("/list_open_programs", {"program": DEFAULT_BENCHMARK_PROGRAM}),
+        ("/list_open_programs", None),
         ("/find_data_types", {"program": DEFAULT_BENCHMARK_PROGRAM, "pattern": "int", "limit": 5}),
         ("/get_functions", {
             "program": DEFAULT_BENCHMARK_PROGRAM,
@@ -2118,7 +2118,8 @@ def _bench_assert_function(repo_root: Path, mcp_url: str, program_path: str,
                     f"/get_functions.signature; got {signature!r}")
 
     if entry.get("xref_count_to_min", 0) > 0:
-        _, xrefs = _bench_get(repo_root, mcp_url, "/get_xrefs_to", p_query)
+        _, xrefs = _bench_get(repo_root, mcp_url, "/get_xrefs_to",
+                              {"program": program_path, "address": addr})
         n = len(_bench_lines(xrefs))
         if n < entry["xref_count_to_min"]:
             failures.append(f"function@{addr}.xref_count_to_min: expected >={entry['xref_count_to_min']}; got {n}")
@@ -2145,11 +2146,12 @@ def _bench_assert_endpoint_smoke(repo_root: Path, mcp_url: str, program_path: st
     a_type = assertion.get("type", "nonempty")
 
     # Auto-add program= for endpoints that take a target program (most do).
-    # Skip for genuinely program-less endpoints. /list_calling_conventions is
+    # Skip for genuinely program-less endpoints; the server refuses a parameter
+    # a tool does not have. /list_calling_conventions is
     # NOT one: conventions come from the program's compiler spec, and with two
     # programs open the server refuses to guess.
     program_less = {"/check_connection", "/list_open_programs",
-                    "/list_scripts", "/check_tools"}
+                    "/list_scripts", "/check_tools", "/get_ui_cursor"}
     if endpoint not in program_less and "program" not in params:
         params["program"] = program_path
 
