@@ -142,7 +142,7 @@ With `GHIDRA_MCP_AUTO_CHECKIN_IDLE_SECONDS` set, the headless server manages thi
 | A program is opened | It takes the exclusive checkout |
 | Someone else holds the checkout | The program opens read-only, and writes are refused rather than applied to a copy that could never be saved |
 | The program is edited, then idle | It is checked in as a new version under the server's user, and released |
-| The program is only read, then idle | The checkout is undone, leaving no new version |
+| The program is only read or dry-run, then idle | The checkout is undone, leaving no new version |
 | A read-only copy goes idle | It is closed, so the next open sees the latest version |
 | The server stops | Everything is settled immediately, so give the container a long `stop_grace_period` |
 
