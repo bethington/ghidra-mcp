@@ -83,15 +83,57 @@ API.
 
 ## Why Ghidra MCP?
 
-Most Ghidra MCP implementations give you a handful of read-only tools and call it a day. This project is different — it was built by a reverse engineer who uses it daily on real binaries, not as a demo.
+Built by a reverse engineer who uses it daily on real binaries. Each point below is something that changes for you, followed by how it is done.
 
-- **229 MCP tools** — 3x more than any competing implementation. Not just read operations — full write access for renaming, typing, commenting, structure creation, script execution, P-code emulation, and live debugging.
-- **Battle-tested AI workflows** — Proven documentation workflows (V5) refined across hundreds of functions. Includes step-by-step prompts, Hungarian notation reference, batch processing guides, and orphaned code discovery.
-- **Production-grade reliability** — Atomic transactions, batch operations (93% API call reduction), configurable timeouts, and graceful error handling. No silent failures.
-- **Cross-binary documentation transfer** — SHA-256 function hash matching propagates documentation across binary versions automatically. Document once, apply everywhere.
-- **Full Ghidra Server integration** — Connect to shared Ghidra servers, manage repositories, version control, checkout/checkin workflows, and multi-user collaboration.
-- **Headless and GUI modes** — Run with or without the Ghidra GUI. Docker-ready for CI/CD pipelines and automated analysis at scale.
-- **Opinionated by design** — v5.0 moves naming conventions, type safety, and documentation standards into the tool layer. AI agents and human engineers produce consistent output without style guides in every prompt.
+- **A failed step doesn't wipe out the work around it.** Writes run in transactions, and a nested write joins the one in progress instead of rolling it back ([`fd512e8`](https://github.com/bethington/ghidra-mcp/commit/fd512e8f99)). Some batch tools keep the items that succeeded and report the ones that failed.
+- **Your agent reads a function in one call.** `get_functions` returns one function or up to 20, and skips decompilation when the fields you ask for do not need it ([#567](https://github.com/bethington/ghidra-mcp/pull/567)).
+- **Less of your agent's context goes on the tool list.** A core set loads on connect and the rest load on demand with `load_tool_group`, after users asked for a smaller surface ([#267](https://github.com/bethington/ghidra-mcp/issues/267), [#440](https://github.com/bethington/ghidra-mcp/issues/440)).
+- **Names and comments stay consistent without a style guide in every prompt.** Naming, typing and documentation rules live in the tool layer, which fixes, warns on or rejects each edit. See [Convention Enforcement](#convention-enforcement).
+- **Work on one binary carries to the next.** SHA-256 function hash matching propagates documentation across binary versions.
+- **A team can work on the same analysis.** Shared Ghidra servers, repositories, version control and checkout/checkin are all reachable through tools.
+- **It runs where you need it.** With the Ghidra GUI or headless, and in Docker for CI and analysis at scale.
+- **The release you install has been run against a real Ghidra.** CI fails if any real-Ghidra test is skipped ([#519](https://github.com/bethington/ghidra-mcp/pull/519)), and a release needs regression evidence tied to the exact source it was built from ([#524](https://github.com/bethington/ghidra-mcp/pull/524)).
+
+It is **229 MCP tools** with full write access: renaming, typing, commenting, structure creation, script execution, P-code emulation and live debugging.
+
+### What that looks like
+
+One function, as Ghidra decompiles it and after an agent documented it with four tool calls (`rename_function`, `set_function_prototype`, `rename_variables`, `set_comment`):
+
+```c
+// Before
+undefined4 FUN_6f9e0160(undefined4 param_1,undefined4 param_2)
+{
+  char local_1f4 [500];
+
+  _sprintf(local_1f4,"The channel \"%s\" is restricted. ...",param_2);
+  DisplayUtf8ChatMessage(local_1f4,1);
+  return 1;
+}
+```
+
+```c
+// After
+// Tells the player that the chat channel they tried to join is restricted.
+//
+// Algorithm:
+//   1. Format the message with the channel name.
+//   2. Show it in the chat window.
+//
+// Parameters:
+//   pUnused       - not read by this function
+//   szChannelName - name of the restricted channel, inserted into the message
+//
+// Returns: always 1 (handled).
+int DisplayChannelRestrictedError(void *pUnused,char *szChannelName)
+{
+  char szMessage [500];
+
+  _sprintf(szMessage,"The channel \"%s\" is restricted. ...",szChannelName);
+  DisplayUtf8ChatMessage(szMessage,1);
+  return 1;
+}
+```
 
 ## Convention Enforcement
 
