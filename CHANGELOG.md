@@ -10,6 +10,8 @@ Complete version history for the Ghidra MCP Server project.
 
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
+- `python -m tools.docker_smoke_test` checks that a running headless Docker stack can decompile,
+  which a healthy container does not prove. CI builds the stack and runs it on `x86_64` and ARM64.
 
 ### Fixed
 

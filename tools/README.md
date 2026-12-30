@@ -13,6 +13,7 @@ tools/
 ├── gen_readme_api_reference.py    # render README's API Reference from tests/endpoints.json
 ├── param_description_inventory.py # @Param annotations with no description
 ├── release_evidence.py            # recorded live-regression evidence for the release gate
+├── docker_smoke_test.py           # prove a running headless Docker stack can decompile
 ├── ghidra_server_health_check.py  # bounded health probe with an opt-in layered doctor mode
 ├── upgrade_project_language.py    # upgrade a shared project's programs to a new SLEIGH version
 ├── build_reference_index.py       # build a BSim reference index from labelled binaries

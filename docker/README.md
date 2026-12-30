@@ -69,7 +69,21 @@ service — it validates cleanly and fails at `up`.
 `tests/unit/test_docker_compose_bridge.py` pins all of this, including
 asserting the configured `GHIDRA_MCP_URL` against the real
 `validate_server_url()` rather than a restatement of its rule. It needs no
-Docker daemon, which is the point: the daemon is exactly what CI does not have.
+Docker daemon, so it also runs on a machine without one.
+
+### Checking that a stack can decompile
+
+A healthy container is not proof that it works: a decompile that fails still
+answers HTTP 200, with the reason in an `error` field. To check a stack you
+have just started, run this from the repository root, with the same
+`GHIDRA_MCP_AUTH_TOKEN` set:
+
+```bash
+python -m tools.docker_smoke_test
+```
+
+It needs the `docker` command, and it creates a project and imports a binary,
+so use a throwaway stack. CI runs it on x86_64 and ARM64 for every pull request.
 
 ### Multiple Instances with Load Balancer
 
