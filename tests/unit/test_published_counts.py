@@ -264,6 +264,12 @@ PRESENT_TENSE_SURFACES = [
     "src/main/resources/extension.properties",
     "src/main/resources/META-INF/MANIFEST.MF",
     ".github/ISSUE_TEMPLATE/feature_request.yml",
+    "docs/ARCHITECTURE.md",
+    # Globbed, so a new agent doc is covered the day it is added.
+    *sorted(
+        p.relative_to(PROJECT_ROOT).as_posix()
+        for p in (PROJECT_ROOT / "docs" / "agents").glob("*.md")
+    ),
 ]
 
 def _default_group_count() -> int:
@@ -291,6 +297,8 @@ NON_CATALOG_COUNTS: list[tuple[str, int, str]] = [
     ("ROADMAP.md", _default_group_count(), "endpoints in the three default tool groups loaded under --lazy"),
     ("CLAUDE.md", 5, "REST endpoints on the optional external re-kb archive service"),
     ("CLAUDE.md", 22, "debugger proxy tools in the bridge, not catalog endpoints"),
+    ("docs/agents/doc-archive.md", 5, "REST endpoints on the optional external re-kb archive service"),
+    ("docs/agents/build-deploy.md", 22, "debugger proxy tools in the bridge, not catalog endpoints"),
     ("ROADMAP.md", 272, "the pre-consolidation surface; a statement about the past"),
     ("docs/TESTING_MATRIX.md", 22, "debugger proxy tools in the bridge, not catalog endpoints"),
     ("docs/TESTING_MATRIX.md", 27, "tools a since-fixed category drift understated; a statement about the past"),
