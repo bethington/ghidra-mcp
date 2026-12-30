@@ -32,9 +32,10 @@
           "type": "string"
         },
         {
+          "default": "{}",
           "description": "Optional object mapping a tag name to its description. Used only for a tag this call creates; a tag that already exists keeps its description (change one with set_function_tag_comment).",
           "name": "tag_comments",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "object"
         },
@@ -247,9 +248,10 @@
       "method": "GET",
       "params": [
         {
+          "default": "",
           "description": "Program name (omit for all open programs)",
           "name": "program",
-          "required": true,
+          "required": false,
           "source": "query",
           "type": "string"
         }
@@ -675,9 +677,10 @@
           "type": "string"
         },
         {
+          "default": "",
           "description": "Optional label for the structure being analysed. It does NOT select the type — that comes from the data already applied at `address` — and is only echoed back; omit it to use the applied type's own name.",
           "name": "struct_name",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "string"
         },
@@ -907,16 +910,18 @@
           "type": "array"
         },
         {
+          "default": "{}",
           "description": "Object mapping a variable's CURRENT name to its new type. Each is applied on its own; the step reports set/failed counts plus per-variable errors.",
           "name": "variable_types",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "object"
         },
         {
+          "default": "{}",
           "description": "Object mapping each variable's CURRENT name to its new name.",
           "name": "variable_renames",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "object"
         },
@@ -953,9 +958,10 @@
           "type": "string"
         },
         {
+          "default": "{}",
           "description": "Object mapping a tag name to its description, used for a tag this call creates; an existing tag keeps its description.",
           "name": "tag_comments",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "object"
         },
@@ -1193,16 +1199,18 @@
           "type": "string"
         },
         {
+          "default": "{}",
           "description": "JSON object mapping each parameter's CURRENT name to its new name. Keys must match exactly; an entry naming a parameter that does not exist is ignored silently, and parameters_renamed in the response reports how many actually landed.",
           "name": "parameter_renames",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "object"
         },
         {
+          "default": "{}",
           "description": "JSON object mapping each local variable's CURRENT name to its new name, same rules as parameter_renames; locals_renamed reports how many landed.",
           "name": "local_renames",
-          "required": true,
+          "required": false,
           "source": "body",
           "type": "object"
         },
@@ -5644,9 +5652,10 @@
       "method": "GET",
       "params": [
         {
+          "default": "",
           "description": "Property map name (list them with list_properties and no map).",
           "name": "map",
-          "required": true,
+          "required": false,
           "source": "query",
           "type": "string"
         },
@@ -8266,9 +8275,10 @@
           "type": "json"
         },
         {
+          "default": "",
           "description": "Target program: its project path (/folder/name) or a name unique in the project; it is opened on first use. Omit it only when exactly one program is open.",
           "name": "program",
-          "required": true,
+          "required": false,
           "source": "query",
           "type": "string"
         }

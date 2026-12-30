@@ -3044,12 +3044,12 @@ Map<String, Object> out = new LinkedHashMap<>();
                                + "one. Unlike rename_function this writes the name directly and does NOT "
                                + "run the naming-quality gate. Namespace::Class::Method moves the function into that "
                                + "namespace, as in rename_function.") String functionName,
-            @Param(value = "parameter_renames", source = ParamSource.BODY,
+            @Param(value = "parameter_renames", source = ParamSource.BODY, defaultValue = "{}",
                    description = "JSON object mapping each parameter's CURRENT name to its new name. Keys "
                                + "must match exactly; an entry naming a parameter that does not exist is "
                                + "ignored silently, and parameters_renamed in the response reports how many "
                                + "actually landed.") Map<String, String> parameterRenames,
-            @Param(value = "local_renames", source = ParamSource.BODY,
+            @Param(value = "local_renames", source = ParamSource.BODY, defaultValue = "{}",
                    description = "JSON object mapping each local variable's CURRENT name to its new name, "
                                + "same rules as parameter_renames; locals_renamed reports how many "
                                + "landed.") Map<String, String> localRenames,
@@ -4124,7 +4124,7 @@ Map<String, Object> out = new LinkedHashMap<>();
                                + "Stack[offset] keys (signed decimal or hex, optional :size) select storage. "
                                + "For missing locals require name, type, create:true; replace:true permits overlapping locals. "
                                + "Example: {\"local_8\": {\"name\": \"dwFlags\", \"type\": \"uint\"}, \"local_c\": {\"type\": \"int\"}}") String variablesJson,
-            @Param(value = "program") Program program) {
+            @Param(value = "program", defaultValue = "") Program program) {
 
         if (func == null) {
             return Response.err("function is required");
@@ -4477,7 +4477,7 @@ Map<String, Object> out = new LinkedHashMap<>();
                    description = "Function address or name (single mode). Omit when using assignments[].") Function func,
             @Param(value = "tags", source = ParamSource.BODY, defaultValue = "",
                    description = "Comma-separated tag names to attach (single mode).") String tagsCsv,
-            @Param(value = "tag_comments", source = ParamSource.BODY,
+            @Param(value = "tag_comments", source = ParamSource.BODY, defaultValue = "{}",
                    description = "Optional object mapping a tag name to its description. Used only for a "
                                + "tag this call creates; a tag that already exists keeps its description "
                                + "(change one with set_function_tag_comment).") Map<String, String> tagComments,

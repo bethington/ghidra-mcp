@@ -1,13 +1,15 @@
 # Testing and Release Regression
 
-This project has two different testing surfaces:
+This project has three different testing surfaces:
 
 - Offline tests that run on normal GitHub-hosted runners and do not need a live
   Ghidra project.
+- The live headless tier, which starts its own private headless server and also
+  runs on GitHub-hosted runners, on every pull request.
 - Live Ghidra regression tests that deploy the extension, start Ghidra, and
   exercise MCP endpoints against a benchmark binary inside an active project.
 
-The live tests are intentionally opt-in because they can add or reset
+The regression tests are intentionally opt-in because they can add or reset
 `Benchmark.dll` and `BenchmarkDebug.exe` in the current Ghidra project.
 
 This page describes the tiers and how to run them. To find which tests a
@@ -16,7 +18,7 @@ particular change needs, and why each guard exists, use
 
 ## Test Tiers
 
-Four tiers, cheapest first. Gradle is the default backend for local Java runs;
+Cheapest first. Gradle is the default backend for local Java runs;
 CI runs the same Java tests under Maven. In Git Bash, pass the Ghidra path with
 forward slashes (`-PGHIDRA_INSTALL_DIR=F:/...`): a backslash path is mangled
 before Gradle sees it and fails as ~100 missing-package compile errors.
@@ -27,6 +29,7 @@ before Gradle sees it and fails as ~100 missing-package compile errors.
 | Offline (Java) | a Ghidra install for the classpath | `./gradlew test --tests 'com.xebyte.offline.*' -PGHIDRA_INSTALL_DIR=<ghidra-install>` |
 | Offline (Python, fake server) | nothing | `pytest tests/offline/ --no-cov` and `pytest tests/integration/test_readonly_endpoints.py -p tests.offline.replay_plugin --no-cov` |
 | Real-Ghidra (Java) | a Ghidra install, no running server | `./gradlew test --tests 'com.xebyte.core.*GhidraTest' -PGHIDRA_INSTALL_DIR=<ghidra-install>` |
+| Live headless | a Ghidra install and a built extension; it starts its own server | `pytest tests/live/ --no-cov` with `GHIDRA_INSTALL_DIR` set |
 | Integration | Ghidra running on port 8089 with a program open | `pytest tests/integration/` (`-m readonly` for the read-only subset) |
 
 - The offline Python tier runs the real bridge against `tests/offline/fake_ghidra.py`,
@@ -36,6 +39,9 @@ before Gradle sees it and fails as ~100 missing-package compile errors.
 - The real-Ghidra tier builds actual programs with Ghidra's `ProgramBuilder`.
   Without `GHIDRA_INSTALL_DIR` its tests skip and the run still reports
   success, so check the skipped count, not the exit status.
+- The live headless tier calls the shipped server's tools through the real bridge
+  and compares the whole program before and after each write. It never touches a
+  Ghidra you have open. See `tests/live/README.md`.
 - CI selects Java tests with `-Dtest='com.xebyte.offline.*Test,com.xebyte.core.*Test'`.
   A test class in any other package is compiled but never run;
   `tests/unit/test_ci_java_test_globs.py` fails when one appears.

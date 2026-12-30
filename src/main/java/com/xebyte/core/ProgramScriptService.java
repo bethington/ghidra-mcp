@@ -688,7 +688,7 @@ if (map instanceof ObjectPropertyMap) {
              description = "List (address, value) entries stored in a property map, with pagination. Optionally restrict to an inclusive address range with start/end. Omit map to list the property maps instead: each one's name, value type (int|long|string|object|void) and how many addresses hold a value.",
              category = "program", access = ToolAccess.READ_ONLY)
     public Response listProperties(
-            @Param(value = "map", description = "Property map name (list them with list_properties and no map).") String mapName,
+            @Param(value = "map", defaultValue = "", description = "Property map name (list them with list_properties and no map).") String mapName,
             @Param(value = "start", paramType = "address", defaultValue = "", description = "Optional inclusive start address of a range filter.") Address start,
             @Param(value = "end", paramType = "address", defaultValue = "", description = "Optional inclusive end address of a range filter (requires start).") Address end,
             @Param(value = "offset", defaultValue = "0", description = "Number of entries to skip.") int offset,
@@ -1974,7 +1974,7 @@ if (map instanceof ObjectPropertyMap) {
     @McpTool(path = "/analysis_status", description = "Get auto-analysis status for open programs", category = "program", access = ToolAccess.READ_ONLY)
     public Response analysisStatus(
             // Omit means every open program, not the single-target resolve rule.
-            @Param(value = "program", description = "Program name (omit for all open programs)") String programName) {
+            @Param(value = "program", defaultValue = "", description = "Program name (omit for all open programs)") String programName) {
 
         Program[] allPrograms = programProvider.getAllOpenPrograms();
         if (allPrograms == null || allPrograms.length == 0) {

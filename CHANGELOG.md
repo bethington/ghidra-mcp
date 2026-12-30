@@ -10,9 +10,24 @@ Complete version history for the Ghidra MCP Server project.
 
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
+- Every pull request now runs the live headless tier (`tests/live/`): it starts the headless
+  server on a real Ghidra, calls its tools through the bridge, and checks that each write makes
+  the changes it should and no others. A new headless tool needs a live case or a stated reason.
 
 ### Fixed
 
+- `clone_data_type` leaves its source alone. It renamed the source instead of copying it, so the
+  original type disappeared and everything that used it moved to the clone, while the tool
+  reported success.
+- Several optional parameters can be left out. The schema called them required, so clients
+  refused the call before it was sent: `add_function_tag` and `apply_documentation` without
+  `tag_comments`, `apply_documentation` without `variable_types` or `variable_renames`,
+  `batch_rename_function_components` without `parameter_renames` or `local_renames`,
+  `list_properties` without `map` (the only way to list the maps), `analysis_status` and
+  `set_variables` without `program`, and `analyze_struct_field_usage` without `struct_name`.
+- `list_analyzers` and `configure_analyzer` work on a program opened from a project. On the
+  headless server, analyzers were listed and found only in the session that had analysed the
+  program.
 - **Behaviour change:** a call that names a parameter the tool does not have is refused, and
   the error lists the ones it has. It used to be ignored: the call ran without the value and
   usually reported success, so with one program open a misspelled `program` ran on that one. The

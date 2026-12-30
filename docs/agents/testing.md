@@ -4,7 +4,7 @@ Moved from `CLAUDE.md` (Testing, Match change → tests, Commands, Catalog drift
 
 ## Testing
 
-Four tiers by cost and prerequisites:
+Five tiers by cost and prerequisites:
 
 1. **Unit** (`pytest tests/unit/`) — pure Python, no Ghidra, no side effects. Covers bridge utils, debugger-proxy gating, setup CLI, catalog/schema consistency. Under two minutes; green on 2026-12-18.
 2. **Offline** — Java scanner/parity + Python regression tests that don't hit Ghidra on 8089. Fast (<10s).
@@ -18,7 +18,8 @@ Four tiers by cost and prerequisites:
    speaks the protocol and that shapes match the recordings; it proves nothing about what
    Ghidra does today, and a test that implies otherwise is worse than no test.
 3. **Real-Ghidra** (`src/test/java/com/xebyte/core/*GhidraTest.java`) — builds an actual `ProgramDB` via `GhidraTestPrograms.builder(...)`, never `new ProgramBuilder(..., this)`: `dispose()` only closes a program whose consumer is the builder, and each unclosed one kept ~5 MB in Ghidra's static `AutoAnalysisManager` map until the suite outgrew Gradle's 512 MB test heap (`TestProgramsAreBuiltHereTest` enforces it). Needs a Ghidra **installation** (`GHIDRA_INSTALL_DIR`) but no running server and no project. About two minutes under Gradle; green on 2026-12-18.
-4. **Integration** (`pytest tests/` + `./gradlew test`, or `mvn test`) — requires live Ghidra on port 8089 with a binary open. Slow and stateful.
+4. **Live headless** (`pytest tests/live/`) — starts a private headless server from the built jar, calls its tools through the real bridge, and compares the whole program before and after each write. Needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and a fresh `buildExtension`; no running Ghidra. About three minutes; CI gates on it. Read `tests/live/README.md` before adding a case.
+5. **Integration** (`pytest tests/` + `./gradlew test`, or `mvn test`) — requires live Ghidra on port 8089 with a binary open. Slow and stateful.
 
 ### Match change → tests
 

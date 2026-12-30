@@ -193,11 +193,23 @@ public class AnalysisService {
     // Public endpoint methods
     // ========================================================================
 
+    /**
+     * The program's analyzer options, with every analyzer registered.
+     *
+     * <p>Ghidra registers them when the program's analysis manager is created. Nothing creates
+     * one when a server just opens a saved program, so without this the list was empty and every
+     * analyzer "not found" until an analysis had run in that session.
+     */
+    private static Options analyzerOptions(Program program) {
+        AutoAnalysisManager.getAnalysisManager(program);
+        return program.getOptions(Program.ANALYSIS_PROPERTIES);
+    }
+
     @McpTool(path = "/list_analyzers", description = "List available analyzers", category = "analysis", access = ToolAccess.READ_ONLY)
     public Response listAnalyzers(
             @Param(value = "program", defaultValue = "") Program program) {
         try {
-            Options options = program.getOptions(Program.ANALYSIS_PROPERTIES);
+            Options options = analyzerOptions(program);
             List<String> names = options.getOptionNames();
             List<Map<String, Object>> entries = new ArrayList<>();
             for (String name : names) {
@@ -233,7 +245,7 @@ public class AnalysisService {
         if (analyzerName == null || analyzerName.isBlank()) {
             return Response.err("name is required");
         }
-        Options options = program.getOptions(Program.ANALYSIS_PROPERTIES);
+        Options options = analyzerOptions(program);
         if (!options.contains(analyzerName)) {
             return Response.err("Analyzer not found: " + analyzerName
                 + " (list_analyzers shows the exact names)");

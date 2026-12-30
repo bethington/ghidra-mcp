@@ -453,16 +453,73 @@ jobs:
         name: pester-results
         path: tests/pester/pester-results.xml
 
+  live-headless:
+    # Every other job here tests pieces: mocks, a fake server, in-process Ghidra. This one
+    # starts the server we ship, calls its tools through the real bridge, and compares the
+    # whole program before and after each write. See tests/live/README.md.
+    #
+    # It builds with Gradle, which needs only the Ghidra install, so it does not wait for
+    # java-build. The Ghidra cache is the same entry java-build uses.
+    name: Live Headless Tier (real Ghidra)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4
+
+    - name: Set up Java
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+      with:
+        java-version: '25'
+        distribution: 'temurin'
+        cache: gradle
+
+    - name: Cache Ghidra installation
+      id: cache-ghidra
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: /tmp/ghidra
+        key: ghidra-12.2-PUBLIC-20261016
+
+    - name: Download Ghidra
+      if: steps.cache-ghidra.outputs.cache-hit != 'true'
+      run: |
+        curl -sSfL -o /tmp/ghidra.zip \
+          "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"
+        mkdir -p /tmp/ghidra
+        unzip -q /tmp/ghidra.zip -d /tmp/ghidra
+        rm /tmp/ghidra.zip
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      with:
+        enable-cache: true
+
+    - name: Build the extension
+      run: |
+        GHIDRA_DIR=$(find /tmp/ghidra -maxdepth 1 -type d -name 'ghidra_*' | head -1)
+        echo "GHIDRA_DIR=$GHIDRA_DIR" >> "$GITHUB_ENV"
+        ./gradlew buildExtension "-PGHIDRA_INSTALL_DIR=$GHIDRA_DIR" --no-daemon -q
+
+    - name: Run the live tier
+      env:
+        GHIDRA_INSTALL_DIR: ${{ env.GHIDRA_DIR }}
+        # Without this a missing install skips the tier, and a skipped gate reads as green.
+        GHIDRA_MCP_LIVE_REQUIRED: '1'
+      run: |
+        uv sync --locked --python 3.12 --group test
+        uv run --no-sync pytest tests/live/ -v --no-cov --tb=short --durations=10
+
   build-status:
     name: Build Status
     runs-on: ubuntu-latest
-    needs: [ java-build, python-tests, python-tests-windows, offline-http-tier, pester-tests, markdown-lint, code-quality ]
+    needs: [ java-build, python-tests, python-tests-windows, offline-http-tier, live-headless, pester-tests, markdown-lint, code-quality ]
     if: always()
 
     steps:
     - name: Report Status
       run: |
-        if [ "${{ needs.java-build.result }}" = "success" ] && [ "${{ needs.python-tests.result }}" = "success" ] && [ "${{ needs.python-tests-windows.result }}" = "success" ] && [ "${{ needs.offline-http-tier.result }}" = "success" ] && [ "${{ needs.pester-tests.result }}" = "success" ] && [ "${{ needs.markdown-lint.result }}" = "success" ] && [ "${{ needs.code-quality.result }}" = "success" ]; then
+        if [ "${{ needs.java-build.result }}" = "success" ] && [ "${{ needs.python-tests.result }}" = "success" ] && [ "${{ needs.python-tests-windows.result }}" = "success" ] && [ "${{ needs.offline-http-tier.result }}" = "success" ] && [ "${{ needs.live-headless.result }}" = "success" ] && [ "${{ needs.pester-tests.result }}" = "success" ] && [ "${{ needs.markdown-lint.result }}" = "success" ] && [ "${{ needs.code-quality.result }}" = "success" ]; then
           echo "✅ All tests passed"
           exit 0
         else

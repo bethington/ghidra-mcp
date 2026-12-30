@@ -92,11 +92,11 @@ public class DocumentationApplyService {
                                + "them. A generic name (param_N) and an undefined type are skipped, so an "
                                + "export applies back without reverting anything. Reported under "
                                + "variable_renames and variable_types.") List<Map<String, Object>> parameters,
-            @Param(value = "variable_types", source = ParamSource.BODY,
+            @Param(value = "variable_types", source = ParamSource.BODY, defaultValue = "{}",
                    description = "Object mapping a variable's CURRENT name to its new type. Each is applied "
                                + "on its own; the step reports set/failed counts plus per-variable errors.")
                 Map<String, String> variableTypes,
-            @Param(value = "variable_renames", source = ParamSource.BODY,
+            @Param(value = "variable_renames", source = ParamSource.BODY, defaultValue = "{}",
                    description = "Object mapping each variable's CURRENT name to its new name.")
                 Map<String, String> variableRenames,
             @Param(value = "plate_comment", source = ParamSource.BODY, defaultValue = "",
@@ -115,7 +115,7 @@ public class DocumentationApplyService {
                    description = "Comma-separated function tags to attach (in an entry, a string or an "
                                + "array of names). A tag that does not exist is created. Tags are only "
                                + "added here; remove one with remove_function_tag.") String tags,
-            @Param(value = "tag_comments", source = ParamSource.BODY,
+            @Param(value = "tag_comments", source = ParamSource.BODY, defaultValue = "{}",
                    description = "Object mapping a tag name to its description, used for a tag this call "
                                + "creates; an existing tag keeps its description.")
                 Map<String, String> tagComments,
