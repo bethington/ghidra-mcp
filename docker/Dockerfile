@@ -6,6 +6,15 @@
 # =============================================================================
 FROM eclipse-temurin:25-jdk AS builder
 
+# Ghidra has Linux native binaries, prebuilt or buildable, for these two
+# architectures only. The base image exists for others (ppc64le, s390x), so stop
+# here, before the Ghidra download, rather than inside Ghidra's Gradle build.
+RUN arch="$(uname -m)"; \
+    case "$arch" in \
+        x86_64|aarch64) ;; \
+        *) echo "ERROR: unsupported architecture '$arch': Ghidra's native binaries exist for x86_64 and aarch64 (ARM64) only. Build with --platform linux/amd64 or linux/arm64." >&2; exit 1 ;; \
+    esac
+
 # Build arguments
 # IMPORTANT: keep GHIDRA_VERSION in sync with pom.xml's <ghidra.version>.
 # The Maven build resolves ghidra:* artifacts at this exact version, and the
@@ -47,11 +56,14 @@ RUN unzip -q ghidra.zip && \
 # Linux architectures such as linux/arm64 (aarch64), build them in the builder
 # stage so Stage 2 receives the compiled binaries under each module's
 # build/os/<arch>/ directory without shipping a C++ toolchain at runtime.
+# Keep the commands separated by ';', not '&&': 'set -e' ignores a failure
+# inside an '&&' chain, so a failed apt-get would surface later as a missing
+# toolchain.
 RUN set -eux; \
     if [ "$(uname -m)" != "x86_64" ]; then \
-        apt-get update && apt-get install -y --no-install-recommends \
-            build-essential \
-        && rm -rf /var/lib/apt/lists/*; \
+        apt-get update; \
+        apt-get install -y --no-install-recommends build-essential; \
+        rm -rf /var/lib/apt/lists/*; \
         (cd /opt/ghidra/support/gradle && ./gradlew --no-daemon buildNatives); \
         DECOMPILE_BIN="$(find /opt/ghidra/Ghidra/Features/Decompiler/build/os -maxdepth 2 -name decompile -type f -executable | head -n1)"; \
         test -n "$DECOMPILE_BIN"; \
