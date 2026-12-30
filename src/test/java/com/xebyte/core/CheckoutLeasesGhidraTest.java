@@ -19,6 +19,8 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -44,6 +46,7 @@ public class CheckoutLeasesGhidraTest {
     private ProjectVersionControl versionControl;
     private HeadlessLeaseOps ops;
     private CheckoutLeases leases;
+    private String afterUnlock;  // an edit to commit once release has let go of the lock
 
     @BeforeClass
     public static void initializeGhidra() {
@@ -68,7 +71,16 @@ public class CheckoutLeasesGhidraTest {
     @Before
     public void createVersionedFile() throws Exception {
         tmp = Files.createTempDirectory("checkout-leases");
-        provider = new HeadlessProgramProvider();
+        provider = new HeadlessProgramProvider() {
+            @Override
+            public Program[] getAllOpenPrograms() {
+                Program[] open = super.getAllOpenPrograms();
+                for (int i = 0; afterUnlock != null && i < open.length; i++) {
+                    open[i] = writtenAfterUnlock(open[i]);
+                }
+                return open;
+            }
+        };
         Response created = new HeadlessManagementService(provider, null)
             .createProject(tmp.toString(), "Leases");
         assertTrue(created.toJson(), created instanceof Response.Ok);
@@ -193,6 +205,42 @@ public class CheckoutLeasesGhidraTest {
         assertTrue(file().isCheckedOut());
     }
 
+    /** Ghidra cannot close a locked program, so a writer can slip in just before the close. */
+    @Test
+    public void anEditCommittedBeforeTheCloseIsKept() throws Exception {
+        Program program = open();
+        long untouched = program.getModificationNumber();
+        afterUnlock = "kept";
+        assertFalse(ops.release(PATH, untouched));
+        afterUnlock = null;
+        settle();
+        assertSettled(2);
+        assertEquals("kept", comment(open()));
+    }
+
+    /** Unsaved changes at the untouched number are what an upgrade on open looks like. */
+    @Test
+    public void anEditCommittedBeforeTheCloseOfAnUpgradedProgramIsKept() throws Exception {
+        Program program = open();
+        edit(program, "upgrade", true);
+        long untouched = program.getModificationNumber();
+        afterUnlock = "kept";
+        assertFalse(ops.release(PATH, untouched));
+        afterUnlock = null;
+        settle();
+        assertSettled(2);
+        assertEquals("kept", comment(open()));
+    }
+
+    @Test
+    public void anUpgradeAloneIsReleased() throws Exception {
+        Program program = open();
+        edit(program, "upgrade", true);
+        assertTrue(ops.release(PATH, program.getModificationNumber()));
+        assertFalse(file().isCheckedOut());
+        assertEquals(1, file().getLatestVersion());
+    }
+
     @Test
     public void anUntouchedProgramIsReleased() throws Exception {
         open();
@@ -217,6 +265,22 @@ public class CheckoutLeasesGhidraTest {
         assertFalse("still checked out: " + logged, file().isCheckedOut());
         assertEquals(version, file().getLatestVersion());
         assertTrue(logged.toString(), leases.leasedPaths().isEmpty());
+    }
+
+    private Program writtenAfterUnlock(Program program) {
+        return (Program) Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[] {Program.class}, (proxy, method, args) -> {
+                Object result;
+                try {
+                    result = method.invoke(program, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
+                if (method.getName().equals("unlock")) {
+                    edit(program, afterUnlock, true);
+                }
+                return result;
+            });
     }
 
     private DomainFile file() {

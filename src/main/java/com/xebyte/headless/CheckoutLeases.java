@@ -22,7 +22,7 @@ import java.util.function.Consumer;
  * its edits in its own transactions, and tracking only the endpoints would have undone those.
  * The number also moves when a transaction is rolled back, as every dry run is. So "changed"
  * means only "ask {@link Ops#holdsWork}": a checkout with neither unsaved nor saved changes is
- * released, because Ghidra refuses to check it in and it would stay checked out forever.
+ * released, because Ghidra refuses to check it in, however often a sweep retries.
  *
  * <p>Lock order: callers of {@link #sweep} and {@link #flush} hold the threading strategy's
  * global lock first. A writer holding that lock may open a program and land in

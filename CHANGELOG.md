@@ -63,7 +63,7 @@ Complete version history for the Ghidra MCP Server project.
   cannot be saved, and name it. They used to close the project, lose the edits and report
   success. To discard the edits, call `close_program` with `save=false` first.
 - With `GHIDRA_MCP_AUTO_CHECKIN_IDLE_SECONDS` set, a dry run no longer leaves its program checked
-  out for good. A rolled-back write counted as an edit, Ghidra refused to check in a file with no
+  out until the server restarts or the program is really edited. A rolled-back write counted as an edit, Ghidra refused to check in a file with no
   changes, and the server logged "Could not settle checkout" at every sweep. A checkout with no
   saved or unsaved changes is now released. The same applies to one whose edits were already
   checked in with `keep_checked_out`.
