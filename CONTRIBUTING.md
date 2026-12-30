@@ -348,7 +348,7 @@ benchmark binary in the active project — that is why they are opt-in.
 | Python Tests (pytest) | **Yes** | `tests/unit/` on Python 3.10, 3.11, 3.12, 3.13 with the coverage floor |
 | Python Tests (pytest, Windows) | **Yes** | `tests/unit/` on Windows, no coverage floor — it exists so both sides of every `os.name == "nt"` branch execute |
 | Offline HTTP Tier (no Ghidra) | **Yes** | `tests/offline/` (the fake server + the real bridge, end to end), then `tests/integration/test_readonly_endpoints.py` replayed against the fake |
-| Live Headless Tier (real Ghidra) | **Yes** | Builds the extension, starts the headless server, calls its tools through the bridge and compares the program before and after each write (`tests/live/`) |
+| Live Headless Tier (real Ghidra) | **Yes** | Builds the extension, starts the headless server, calls its tools through the bridge and compares the program state it can read before and after each write (`tests/live/`) |
 | Pester | **Yes** | `tests/pester/Run-Tests.ps1 -CI` |
 | Documentation Quality | **Yes** | markdownlint over every tracked `.md`, using `.markdownlint-cli2.jsonc` |
 | Build Status | **Yes** | Aggregate of every gating job — this is the check to watch |

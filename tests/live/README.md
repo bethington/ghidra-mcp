@@ -1,9 +1,9 @@
 # Live headless tier
 
 These tests start the headless server this checkout builds, call its tools through the real
-MCP bridge, and compare the whole program before and after. CI runs them on every pull
-request (`live-headless` in `.github/workflows/tests.yml`), and `Build Status` fails when
-they fail.
+MCP bridge, and compare the program state those tools can read before and after. CI runs
+them on every pull request (`live-headless` in `.github/workflows/tests.yml`), and
+`Build Status` fails when they fail.
 
 ## Run it
 
@@ -25,8 +25,8 @@ that skip into a failure.
 
 - `test_reads.py`: each read tool answers with facts known about the benchmark program and
   changes no program. Refused writes change nothing either.
-- `test_writes.py`: each write tool makes the changes its case lists **and no others**. The
-  `dry_run` rehearsal before it leaves the program as it was.
+- `test_writes.py`: each write tool makes the changes its case lists **and no others** that
+  `state.py` can see. The `dry_run` rehearsal before it leaves the program as it was.
 - `test_project.py`: saved edits survive close, reopen, export and archive. Discarded edits are
   gone. An edit reaches only the program it names.
 
@@ -49,5 +49,9 @@ see that change.
 
 ## What it does not prove
 
-The GUI plugin, tools that need a Ghidra Server, the archive service, scripts, and the debugger.
+A change that `state.py` does not read goes unnoticed. Data type categories, the values inside
+enums and property maps, and instructions outside functions are examples. A case that expects no
+change does not count as proof of its tool.
+
+It does not cover the GUI plugin, tools that need a Ghidra Server, the archive service, scripts, or the debugger.
 `UNPROVED` lists each tool and why.

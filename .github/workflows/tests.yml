@@ -504,8 +504,8 @@ jobs:
 
   live-headless:
     # Every other job here tests pieces: mocks, a fake server, in-process Ghidra. This one
-    # starts the server we ship, calls its tools through the real bridge, and compares the
-    # whole program before and after each write. See tests/live/README.md.
+    # calls the shipped server's tools through the real bridge, and compares the program state
+    # it can read before and after each write. See tests/live/README.md.
     #
     # It builds with Gradle, which needs only the Ghidra install, so it does not wait for
     # java-build. The Ghidra cache is the same entry java-build uses.

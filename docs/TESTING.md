@@ -40,7 +40,7 @@ before Gradle sees it and fails as ~100 missing-package compile errors.
   Without `GHIDRA_INSTALL_DIR` its tests skip and the run still reports
   success, so check the skipped count, not the exit status.
 - The live headless tier calls the shipped server's tools through the real bridge
-  and compares the whole program before and after each write. It never touches a
+  and compares the program state it can read before and after each write. It never touches a
   Ghidra you have open. See `tests/live/README.md`.
 - CI selects Java tests with `-Dtest='com.xebyte.offline.*Test,com.xebyte.core.*Test'`.
   A test class in any other package is compiled but never run;

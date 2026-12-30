@@ -275,7 +275,12 @@ TYPES = [
         "source": "struct ImportedPair { int a; int b; };", "format": "c"}, {
         "type//*ImportedPair": (ABSENT, "struct[8]"),
         "layout//*ImportedPair": (ABSENT, [field(0, 4, "int", "a"), field(4, 4, "int", "b")])}),
-    Write("resolve_duplicate_type", {"type_name": "CLIENT_ID"}, {}),
+    Write("resolve_duplicate_type", {"type_name": "LiveNode"}, {
+        "type//Demangler/LiveNode": ("struct[1]", ABSENT),
+        "layout//Demangler/LiveNode": (ANY, ABSENT)},
+        setup=(("create_struct", {
+            "name": "LiveNode", "category_path": "/Demangler",
+            "fields": json.dumps([{"name": "stub", "type": "byte"}])}), MAKE_NODE)),
 ]
 
 
