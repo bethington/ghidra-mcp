@@ -69,6 +69,11 @@ Complete version history for the Ghidra MCP Server project.
   checked in with `keep_checked_out`.
 - The automatic release of an idle checkout now waits while a transaction is open on the program,
   so it cannot close a program that a script is editing.
+- Building the headless Docker image (`docker/Dockerfile`) on non-`x86_64` Linux architectures
+  (such as `linux/arm64` on Apple Silicon) now runs Ghidra's `buildNatives` in the builder stage
+  so the `decompile`, `sleigh`, `demangler_gnu`, and `lzfse` native binaries exist at runtime.
+  Previously the container started and passed health checks, then failed every decompilation with
+  `os/linux_arm_64/decompile does not exist`.
 
 ---
 
