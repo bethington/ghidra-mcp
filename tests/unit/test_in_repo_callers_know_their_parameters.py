@@ -8,13 +8,15 @@ the corpus, where ``get_functions(limit=10)`` went on passing after ``limit`` wa
 
 The scan is pure AST. It sees an endpoint and a parameter dict written as literals in one call, or in one
 ``(path, {params})`` pair, plus ``_read_async(path, name=...)``. A dict built up in a variable
-is out of its reach. The release gate's YAML regression builds its requests that way, so it is
-run against a recorder instead.
+is out of its reach. The release gate's YAML regression builds its requests that way, and so do
+the bridge's lookups after a write, so both are run against a recorder instead.
 """
 
 from __future__ import annotations
 
 import ast
+import asyncio
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,6 +25,7 @@ import yaml
 from tests.offline.fake_ghidra import load_contract
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "python"))
 
 
 def _declared() -> dict[str, set[str]]:
@@ -110,4 +113,25 @@ def test_the_release_yaml_regression_sends_declared_parameters(monkeypatch):
     declared = _declared()
     unknown = {(path, name) for path, names in sent for name in set(names) - declared.get(path, set(names))}
     assert len(sent) >= 40, f"recorded only {len(sent)} requests"
+    assert unknown == set()
+
+
+def test_the_lookups_after_a_write_send_declared_parameters(monkeypatch):
+    """A refusal here is only logged, so callers' cached resources would silently go stale."""
+    from bridge_mcp_ghidra import dispatch, invalidation
+
+    sent = []
+
+    def record(path, params=None, **_):
+        sent.append((path, dict(params or {})))
+        return "{}"
+
+    monkeypatch.setattr(dispatch, "dispatch_get", record)
+    for tier in invalidation.InvalidationTier:
+        for target in ({"address": "0x1000"}, {"name": "Foo"}, {"type_name": "Foo", "field_name": "x"}):
+            asyncio.run(invalidation.resolve_blast_radius("/probe", tier, {"program": "a.dll", **target}))
+
+    declared = _declared()
+    unknown = {(path, name) for path, names in sent for name in set(names) - declared[path]}
+    assert {path for path, _ in sent} == {"/get_functions", "/find_type_users"}
     assert unknown == set()
