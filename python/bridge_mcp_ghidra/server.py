@@ -31,6 +31,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
+from pydantic import create_model, model_validator
 
 # `state` imports only from `config`, so this cannot cycle back through here.
 from . import state as _state
@@ -153,8 +154,35 @@ def _preserve_error_text(fn):
     return wrapper
 
 
-def _add_tool(fn, *args, **kwargs):
-    return _sdk_add_tool(_preserve_error_text(fn), *args, **kwargs)
+def _refuse_unknown_arguments(tool) -> None:
+    """Make a call that names an argument `tool` does not have an error.
+
+    The SDK's argument model ignores extra fields, so a misspelled argument was
+    dropped and the call reported success (#721).
+    """
+    model = tool.fn_metadata.arg_model
+    known = {field.alias or name for name, field in model.model_fields.items()}
+
+    def check(cls, data):
+        unknown = sorted(set(data) - known) if isinstance(data, dict) else []
+        if unknown:
+            valid = f"Valid parameters: {', '.join(sorted(known))}" if known else "It takes no parameters."
+            raise ValueError(f"Unknown parameter(s) for {tool.name}: {', '.join(unknown)}. Nothing was done. {valid}")
+        return data
+
+    tool.fn_metadata.arg_model = create_model(
+        model.__name__,
+        __base__=model,
+        __validators__={"refuse_unknown_arguments": model_validator(mode="before")(classmethod(check))},
+    )
+    tool.parameters = {**tool.parameters, "additionalProperties": False}
+
+
+def _add_tool(fn, name=None, *args, **kwargs):
+    fn = _preserve_error_text(fn)
+    result = _sdk_add_tool(fn, name, *args, **kwargs)
+    _refuse_unknown_arguments(mcp._tool_manager._tools[name or fn.__name__])
+    return result
 
 
 # MCPServer.tool() registers through self.add_tool, so this one assignment covers

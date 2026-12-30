@@ -13,6 +13,16 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Fixed
 
+- **Behaviour change:** a call that names a parameter the tool does not have is refused, and
+  the error lists the ones it has. It used to be ignored: the call ran without the value and
+  usually reported success, so with one program open a misspelled `program` ran on that one. The
+  bridge and the server both check, facade mode already did, and tool schemas now say
+  `additionalProperties: false`. `dry_run` on a GET route, which never had any effect, is refused
+  as well.
+- The `ghidra://program/{program}/index` resource describes the program in its URI, and the
+  function index takes its total from that program. Both used the focused one, whichever that
+  was, and got no answer on headless. The index now has the fields of `get_metadata`: for
+  example, `name` is `program_name` and `path` is gone.
 - A function can be named by its namespaces, `Class::Method`, in every tool that takes a
   function name or address. It used to fail with "Unknown address space" (#737). The innermost
   namespaces are enough when they identify one function.

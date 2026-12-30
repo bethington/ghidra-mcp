@@ -676,8 +676,8 @@ one search instead of one MCP round trip per function.
 
 ```text
 1. decompile_tree_create(program=..., root=..., exclusions=[...])   # registers; no sweep
-2. decompile_tree_run(checkout=..., action="start")                # returns in ms with resource_uri
-3. Poll decompile_tree_status(checkout=...) until phase=complete    # or read STATUS.md on disk
+2. decompile_tree_run(tree=..., action="start")                    # returns in ms with resource_uri
+3. Poll decompile_tree_status(tree=...) until phase=complete        # or read STATUS.md on disk
 4. Grep / Read / Glob under <root>/modules/                   # the tree is the corpus
 5. For a hit: read the file header's uri: ghidra://function/<program>/<address>
    then resources/read that URI for callers and call-site context
