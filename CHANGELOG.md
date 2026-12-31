@@ -8,6 +8,11 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Added
 
+- Six optional symbolic-execution static tools: `angr_load_binary`,
+  `angr_symbolic_execute` and `angr_analyze_cfg` (angr), `miasm_disasm` (miasm),
+  `triton_analyze` and `triton_taint` (Triton). The engines are optional
+  dependencies imported on first use; without them the tools report a clear
+  "not installed" error and the bridge still starts.
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
 - CI runs a live headless tier (`tests/live/`) on pull requests: it starts the headless server on

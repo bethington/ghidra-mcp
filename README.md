@@ -583,7 +583,7 @@ The specified schema produces a constraint that has too many states for serving
 
 That is not a degradation, it is an outright break, and no client-side setting
 could work around a server that only ever offered the full set. So the bridge
-now loads `listing,function,program` (79 endpoints plus the 8 static tools) on
+now loads `listing,function,program` (79 endpoints plus the 14 static tools) on
 connect and registers the rest on demand.
 
 **If your client ignores `tools/list_changed`** it will not notice tools that
@@ -1332,13 +1332,19 @@ When the bridge's opt-in WinDbg debugger proxies are enabled (`GHIDRA_DEBUGGER_U
 
 Defined in the Python bridge itself (instance discovery, tool-group management); always available even before a Ghidra connection. The bridge can also proxy 22 `debugger_*` WinDbg tools to an external debugger server; they are off by default and register only when `GHIDRA_DEBUGGER_URL` is set or `GHIDRA_DEBUGGER_TOOLS=1`.
 
+- `angr_analyze_cfg` - Build an angr CFG and report node, edge, function and call-graph density counts
+- `angr_load_binary` - Load a binary into the angr symbolic-execution project
+- `angr_symbolic_execute` - Symbolically execute a binary with angr (optional constraints and find/avoid addresses)
 - `check_tools` - Report which tools are currently registered and callable
 - `connect_instance` - Connect the bridge to a specific Ghidra instance
 - `import_file` - Import a binary from disk into the current project and open it
 - `list_instances` - Discover running Ghidra MCP instances (UDS + TCP port scan)
 - `list_tool_groups` - List tool groups and their load state
 - `load_tool_group` - Register a tool group's dynamic tools with the MCP client
+- `miasm_disasm` - Disassemble a byte string with miasm into basic blocks
 - `search_tools` - Search the full tool catalog by keyword
+- `triton_analyze` - Symbolically execute bytecode with Triton and report the final state
+- `triton_taint` - Run Triton taint analysis over a bytecode snippet
 - `unload_tool_group` - Unregister a tool group's dynamic tools
 
 <!-- END GENERATED API REFERENCE -->
