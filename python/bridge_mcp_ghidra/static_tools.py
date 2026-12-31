@@ -9,7 +9,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from . import discovery, facade
+from . import bun_standalone, discovery, facade
 from .connect import _connect_instance_sync
 from . import dispatch
 from . import registry
@@ -494,6 +494,67 @@ async def import_file(
         asyncio.create_task(_poll_analysis())
 
     return result
+
+
+@mcp.tool(annotations=READ_ONLY_TOOL, structured_output=False)
+async def analyze_bun_binary(
+    file_path: Annotated[
+        str,
+        Field(description="Path to a Bun-compiled executable (bun build --compile)"),
+    ],
+) -> str:
+    """
+    Read the module graph a Bun standalone executable embeds.
+
+    Returns the entry point, flags and one entry per bundled module: its name,
+    source size, bytecode size, module format and loader. Nothing is written to
+    disk; use extract_bun_modules to write the bundled JavaScript out.
+
+    Args:
+        file_path: Path to a Bun-compiled executable (bun build --compile)
+    """
+    try:
+        summary = await state.run_in_worker(bun_standalone.summarize_bun_binary, file_path)
+    except bun_standalone.BunFormatError as exc:
+        raise dispatch.GhidraToolError(str(exc)) from exc
+    return json.dumps(summary, indent=2)
+
+
+@mcp.tool(annotations=WRITE_TOOL, structured_output=False)
+async def extract_bun_modules(
+    file_path: Annotated[
+        str,
+        Field(description="Path to a Bun-compiled executable (bun build --compile)"),
+    ],
+    output_dir: Annotated[
+        str,
+        Field(
+            description=(
+                "Directory to write the bundled modules to (default: a fresh temp directory)"
+            )
+        ),
+    ] = "",
+) -> str:
+    """
+    Write the JavaScript modules a Bun standalone executable embeds to disk.
+
+    Each module keeps the path it was given in the bundle (for example
+    ``node_modules/...``), relative to output_dir; a sourcemap is written next
+    to its module as ``<name>.map``. Returns a manifest of the files written.
+
+    Args:
+        file_path: Path to a Bun-compiled executable (bun build --compile)
+        output_dir: Directory to write the bundled modules to (default: a fresh temp directory)
+    """
+    try:
+        manifest = await state.run_in_worker(
+            bun_standalone.extract_bun_modules, file_path, output_dir
+        )
+    except bun_standalone.BunFormatError as exc:
+        raise dispatch.GhidraToolError(str(exc)) from exc
+    except OSError as exc:
+        raise dispatch.GhidraToolError(f"cannot write modules: {exc}") from exc
+    return json.dumps(manifest, indent=2)
 
 
 async def _send_log(target, level: str, data: str) -> None:

@@ -75,6 +75,8 @@ STATIC_TOOL_DESCRIPTIONS: dict[str, str] = {
     "check_tools": "Report which tools are currently registered and callable",
     "search_tools": "Search the full tool catalog by keyword",
     "import_file": "Import a binary from disk into the current project and open it",
+    "analyze_bun_binary": "Read the module graph embedded in a Bun standalone executable",
+    "extract_bun_modules": "Write the JS modules embedded in a Bun standalone executable to disk",
 }
 
 
