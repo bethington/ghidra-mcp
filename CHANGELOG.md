@@ -10,9 +10,9 @@ Complete version history for the Ghidra MCP Server project.
 
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
-- Every pull request now runs the live headless tier (`tests/live/`): it starts the headless
-  server on a real Ghidra, calls its tools through the bridge, and checks that each write makes
-  the changes it should and no others. A new headless tool needs a live case or a stated reason.
+- CI runs a live headless tier (`tests/live/`) on pull requests: it starts the headless server on
+  a real Ghidra, calls its tools through the bridge, and checks that each write makes the changes
+  it should and no others. A new headless tool needs a live case or a stated reason.
 - `python -m tools.docker_smoke_test` checks that a running headless Docker stack can decompile,
   which a healthy container does not prove. CI builds the stack and runs it on `x86_64` and ARM64.
 

@@ -2,7 +2,7 @@
 
 These tests start the headless server this checkout builds, call its tools through the real
 MCP bridge, and compare the program state those tools can read before and after. CI runs
-them on every pull request (`live-headless` in `.github/workflows/tests.yml`), and
+them on pull requests into `dev` and `main` (`live-headless` in `.github/workflows/tests.yml`), and
 `Build Status` fails when they fail.
 
 ## Run it

@@ -5,7 +5,7 @@ This project has three different testing surfaces:
 - Offline tests that run on normal GitHub-hosted runners and do not need a live
   Ghidra project.
 - The live headless tier, which starts its own private headless server and also
-  runs on GitHub-hosted runners, on every pull request.
+  runs on GitHub-hosted runners, on pull requests into `dev` and `main`.
 - Live Ghidra regression tests that deploy the extension, start Ghidra, and
   exercise MCP endpoints against a benchmark binary inside an active project.
 
