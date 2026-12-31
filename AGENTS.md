@@ -23,7 +23,7 @@ game-side work (see Rules).
   script, `python -m bridge_mcp_ghidra`); ships as the `ghidra-mcp-bridge` wheel.
 - `pyproject.toml` + `uv.lock` -- uv project; dependencies in PEP 735 groups.
 - `tests/` -- `unit/` (Python, no Ghidra), `offline/` (fake server, real bridge),
-  `integration/` (live Ghidra), `conformance/` (MCP snapshots), `pester/` (setup script),
+  `live/` (own headless server, real bridge), `integration/` (live Ghidra), `conformance/` (MCP snapshots), `pester/` (setup script),
   and `endpoints.json`, the endpoint catalog.
 - `tools/` -- `setup/` (`python -m tools.setup`: build, deploy, preflight, bump-version),
   catalog audits, `gen_readme_api_reference.py`, `upgrade_project_language.py`.
@@ -55,6 +55,8 @@ install, e.g. `F:/ghidra_12.2_PUBLIC`.
         # ran 2026-12-18: green, about 80 s
     ./gradlew test --tests 'com.xebyte.core.*GhidraTest' "-PGHIDRA_INSTALL_DIR=$G"
         # ran 2026-12-18: green, about 2 min (needs the install, not a server)
+    GHIDRA_INSTALL_DIR=$G uv run --locked --group test pytest tests/live/ --no-cov
+        # ran 2026-12-29: green, about 3 min (after buildExtension; starts its own server)
     npx markdownlint-cli2@0.23.1 --config .markdownlint-cli2.jsonc "**/*.md"
         # ran 2026-12-18: green. CI gate ("Documentation Quality")
 
@@ -140,7 +142,7 @@ run): `python -m tools.setup bump-version --new X.Y.Z`. Full detail:
 - `CODING_STANDARDS.md`, `docs/TESTING_MATRIX.md`, `docs/TESTING.md`, `CONTRIBUTING.md`.
 - `docs/prompts/` -- `TOOL_USAGE_GUIDE.md`, `FUNCTION_DOC_WORKFLOW_V5.md`,
   `DATA_TYPE_INVESTIGATION_QUICK.md`, `STRING_LABELING_CONVENTION.md`.
-- `tests/offline/README.md` -- what the fake server proves and what it does not.
+- `tests/offline/README.md`, `tests/live/README.md` -- what each tier proves; adding to it.
 - `CHANGELOG.md` -- version history. The four D2-corpus workflows moved to `d2-game-exe`.
 
 ## Status and roadmap

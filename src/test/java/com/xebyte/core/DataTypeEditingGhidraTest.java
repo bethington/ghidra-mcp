@@ -95,6 +95,30 @@ public class DataTypeEditingGhidraTest {
         assertEquals("field documentation", original.getComponent(0).getComment());
     }
 
+    @Test public void cloningKeepsTheSourceAndEverythingThatUsesIt() {
+        ok(service.createStruct("S", "[{\"name\":\"value\",\"type\":\"uint\"}]", false, program, "/Types"));
+        ok(service.createStruct("Parent", "[{\"name\":\"child\",\"type\":\"S\"}]", false, program, "/Types"));
+        Structure source = structure();
+
+        ok(service.cloneDataType("S", "Copy", program));
+
+        assertSame("the source must survive its own clone", source, structure());
+        Structure copy = (Structure) program.getDataTypeManager().getDataType("/Types/Copy");
+        assertNotNull("the clone lands beside its source", copy);
+        assertEquals(4, copy.getLength());
+        Structure parent = (Structure) program.getDataTypeManager().getDataType("/Types/Parent");
+        assertEquals("a user of the source must not be moved to the clone",
+            "S", parent.getComponent(0).getDataType().getName());
+        ok(service.addStructField("Copy", "extra", "uint", -1, program, "", false));
+        assertEquals("the clone is independent", 4, structure().getLength());
+    }
+
+    @Test public void cloningATypeThatCannotBeRenamedIsRefused() {
+        Response response = service.cloneDataType("uint", "MyInt", program);
+        assertTrue(response.toJson(), response instanceof Response.Err);
+        assertNull(program.getDataTypeManager().getDataType("/MyInt"));
+    }
+
     @Test public void structLayoutIncludesFieldComments() {
         ok(service.createStruct(
             "S",

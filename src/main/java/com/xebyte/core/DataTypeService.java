@@ -738,7 +738,9 @@ public class DataTypeService {
                     throw new Refusal("Source type not found: " + sourceType);
                 }
 
-                DataType cloned = source.clone(dtm);
+                // copy(), not clone(): a type already in this manager returns ITSELF from clone(),
+                // so the rename below renamed the source and moved all its users with it.
+                DataType cloned = source.copy(dtm);
                 cloned.setName(newName);
 
                 dtm.addDataType(cloned, DataTypeConflictHandler.REPLACE_HANDLER);
@@ -2427,7 +2429,7 @@ public class DataTypeService {
                                + "embedded/microcontroller targets — are not address-space-agnostic; "
                                + "use get_address_spaces to discover spaces before assuming a plain hex "
                                + "address is unambiguous.") Address addr,
-            @Param(value = "struct_name", source = ParamSource.BODY,
+            @Param(value = "struct_name", source = ParamSource.BODY, defaultValue = "",
                    description = "Optional label for the structure being analysed. It does NOT select the "
                                + "type — that comes from the data already applied at `address` — and is only "
                                + "echoed back; omit it to use the applied type's own name.") String structName,
