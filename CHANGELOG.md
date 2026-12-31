@@ -8,6 +8,12 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Added
 
+- Three raw binary analysis static tools: `scan_pe_file` parses PE headers and
+  sections and extracts strings, API paths, Go/Rust identifiers and encoded
+  blobs (pure standard library); `binary_analyze_report` filters and ranks
+  Ghidra function/string/import exports and builds an LLM analysis prompt;
+  `disasm_bytes` disassembles hex bytecode with the optional `capstone`
+  package.
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
 - CI runs a live headless tier (`tests/live/`) on pull requests: it starts the headless server on
