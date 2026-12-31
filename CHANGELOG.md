@@ -8,6 +8,11 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Added
 
+- `analyze_js_bundle` summarizes a JavaScript bundle without running it: size and
+  construct counts, esbuild-style module wrappers, embedded URLs, `process.env`
+  names, version and feature-flag literals, module specifiers, Bun virtual
+  paths, the most-called method names and the longer string literals. It is a
+  bridge static tool, reads the file on the host, and needs no extra dependency.
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
 - CI runs a live headless tier (`tests/live/`) on pull requests: it starts the headless server on

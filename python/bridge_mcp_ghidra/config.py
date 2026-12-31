@@ -115,6 +115,7 @@ MANAGEMENT_TOOL_NAMES = {
     "check_tools",
     "search_tools",
     "import_file",
+    "analyze_js_bundle",
 }
 
 # WinDbg debugger proxy tools. They forward to an external dbgeng debugger
