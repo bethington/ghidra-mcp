@@ -331,7 +331,9 @@ def process_created(pid: int) -> float | None:
             k32.CloseHandle(handle)
     stat = Path(f"/proc/{pid}/stat")
     if stat.exists():
-        return float(stat.read_text().rsplit(")", 1)[1].split()[19])
+        fields = stat.read_text().rsplit(")", 1)[1].split()
+        # Z: a child that has exited but that its parent has not waited for yet.
+        return None if fields[0] == "Z" else float(fields[19])
     try:
         os.kill(pid, 0)
     except OSError:
