@@ -8,6 +8,16 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Added
 
+- Thirteen IDA-style static tools backed by a SQLite netnode store, a
+  FLIRT-style signature engine and an optional z3 helper: `ida_flirt_scan`,
+  `ida_add_signatures` and `ida_import_sigs_from_ghidra` (CRC16-prefiltered
+  byte-pattern signatures with optional masks); `ida_analyze_pcode` and
+  `ida_detect_chains` (PCode summaries); `ida_save_annotation`,
+  `ida_get_annotation`, `ida_flirt_save_state` and `ida_flirt_load_state`
+  (persistence under `GHIDRA_MCP_DATA_DIR`, default `~/.ghidra-mcp/data`);
+  `ida_z3_optimize`, `ida_z3_types` and `ida_z3_path` (combined rewriting and
+  type hints work without z3; constraint solving needs it); and
+  `ida_bridge_status`.
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
 - CI runs a live headless tier (`tests/live/`) on pull requests: it starts the headless server on

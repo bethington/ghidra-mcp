@@ -583,7 +583,7 @@ The specified schema produces a constraint that has too many states for serving
 
 That is not a degradation, it is an outright break, and no client-side setting
 could work around a server that only ever offered the full set. So the bridge
-now loads `listing,function,program` (79 endpoints plus the 8 static tools) on
+now loads `listing,function,program` (79 endpoints plus the 21 static tools) on
 connect and registers the rest on demand.
 
 **If your client ignores `tools/list_changed`** it will not notice tools that
@@ -1334,6 +1334,19 @@ Defined in the Python bridge itself (instance discovery, tool-group management);
 
 - `check_tools` - Report which tools are currently registered and callable
 - `connect_instance` - Connect the bridge to a specific Ghidra instance
+- `ida_add_signatures` - Create or extend a signature library from name-to-hex-pattern entries
+- `ida_analyze_pcode` - Summarize PCode basic blocks: opcodes, call targets and complexity
+- `ida_bridge_status` - Report signature library stats, netnode store size and z3 availability
+- `ida_detect_chains` - Flag CALL targets in a PCode export whose names match suspicious APIs
+- `ida_flirt_load_state` - Load a saved analysis state value
+- `ida_flirt_save_state` - Save a JSON analysis state value in the netnode database
+- `ida_flirt_scan` - Match a Ghidra function export against FLIRT-style signature libraries
+- `ida_get_annotation` - Read the stored annotation for a function address
+- `ida_import_sigs_from_ghidra` - Build and persist a signature library from a Ghidra function export
+- `ida_save_annotation` - Store a JSON annotation for a function address in the netnode database
+- `ida_z3_optimize` - Rewrite mixed boolean-arithmetic idioms and hint types for large constants
+- `ida_z3_path` - Ask Z3 whether path constraints can be satisfied together
+- `ida_z3_types` - Classify argument values (null, char, enum flag, int, pointer, negative)
 - `import_file` - Import a binary from disk into the current project and open it
 - `list_instances` - Discover running Ghidra MCP instances (UDS + TCP port scan)
 - `list_tool_groups` - List tool groups and their load state

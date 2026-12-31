@@ -115,6 +115,19 @@ MANAGEMENT_TOOL_NAMES = {
     "check_tools",
     "search_tools",
     "import_file",
+    "ida_flirt_scan",
+    "ida_analyze_pcode",
+    "ida_detect_chains",
+    "ida_save_annotation",
+    "ida_get_annotation",
+    "ida_flirt_save_state",
+    "ida_flirt_load_state",
+    "ida_add_signatures",
+    "ida_import_sigs_from_ghidra",
+    "ida_z3_optimize",
+    "ida_z3_types",
+    "ida_z3_path",
+    "ida_bridge_status",
 }
 
 # WinDbg debugger proxy tools. They forward to an external dbgeng debugger
