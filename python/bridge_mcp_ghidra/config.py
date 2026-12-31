@@ -115,6 +115,12 @@ MANAGEMENT_TOOL_NAMES = {
     "check_tools",
     "search_tools",
     "import_file",
+    "angr_load_binary",
+    "angr_symbolic_execute",
+    "angr_analyze_cfg",
+    "miasm_disasm",
+    "triton_analyze",
+    "triton_taint",
 }
 
 # WinDbg debugger proxy tools. They forward to an external dbgeng debugger

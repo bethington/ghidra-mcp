@@ -125,6 +125,14 @@ from .static_tools import (  # noqa: F401
     search_tools,
     unload_tool_group,
 )
+from .symbolic_engine_tools import (  # noqa: F401
+    angr_analyze_cfg,
+    angr_load_binary,
+    angr_symbolic_execute,
+    miasm_disasm,
+    triton_analyze,
+    triton_taint,
+)
 from .debugger import (  # noqa: F401
     _DEBUGGER_ACTIVE,
     _debugger_enabled,
