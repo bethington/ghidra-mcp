@@ -17,7 +17,7 @@ accepted; nothing is passed to ``eval``.
 import ast
 import operator
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 _BINARY_OPS = {
     ast.Add: operator.add,
