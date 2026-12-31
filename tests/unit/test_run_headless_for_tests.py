@@ -269,6 +269,21 @@ def test_process_created_is_stable_for_a_live_process_and_none_for_a_dead_one():
     assert rh.process_created(child.pid) is None
 
 
+def test_a_child_that_exited_but_was_not_waited_for_is_not_running():
+    """Under pytest the server is this process's child, and Linux lists an exited child as a
+    zombie until its parent waits for it. Counted as running, every stop took 62 s and failed."""
+    import subprocess
+    import sys
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        deadline = time.monotonic() + 10
+        while rh.process_created(child.pid) is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert rh.process_created(child.pid) is None
+    finally:
+        child.wait()
+
+
 # ---------------------------------------------------------------- java version
 
 
