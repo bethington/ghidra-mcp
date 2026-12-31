@@ -115,6 +115,16 @@ MANAGEMENT_TOOL_NAMES = {
     "check_tools",
     "search_tools",
     "import_file",
+    "v8_disassemble_jsc",
+    "v8_decompile_jsc",
+    "v8_check_version",
+    "v8_symbolic_optimize",
+    "v8_patch_info",
+    "v8_patch_bytecode",
+    "v8_analyze_callgraph",
+    "v8_analyze_obfuscation",
+    "v8_analyze_complexity",
+    "v8_analyze_full",
 }
 
 # WinDbg debugger proxy tools. They forward to an external dbgeng debugger

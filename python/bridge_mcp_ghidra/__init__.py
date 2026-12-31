@@ -125,6 +125,18 @@ from .static_tools import (  # noqa: F401
     search_tools,
     unload_tool_group,
 )
+from .v8asm_tools import (  # noqa: F401
+    v8_analyze_callgraph,
+    v8_analyze_complexity,
+    v8_analyze_full,
+    v8_analyze_obfuscation,
+    v8_check_version,
+    v8_decompile_jsc,
+    v8_disassemble_jsc,
+    v8_patch_bytecode,
+    v8_patch_info,
+    v8_symbolic_optimize,
+)
 from .debugger import (  # noqa: F401
     _DEBUGGER_ACTIVE,
     _debugger_enabled,

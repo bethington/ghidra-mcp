@@ -75,6 +75,16 @@ STATIC_TOOL_DESCRIPTIONS: dict[str, str] = {
     "check_tools": "Report which tools are currently registered and callable",
     "search_tools": "Search the full tool catalog by keyword",
     "import_file": "Import a binary from disk into the current project and open it",
+    "v8_disassemble_jsc": "Disassemble a V8 .jsc code cache to bytecode text",
+    "v8_decompile_jsc": "Decompile v8asm disassembly text to pseudo JavaScript",
+    "v8_check_version": "Detect the V8 version of a .jsc file or hash a version string",
+    "v8_symbolic_optimize": "Fold constants, rewrite MBA idioms and eliminate dead branches in decompiler output",
+    "v8_patch_info": "Show the header of a V8 .jsc file",
+    "v8_patch_bytecode": "Patch bytes in a .jsc file and recompute its checksum",
+    "v8_analyze_callgraph": "Extract the call graph from v8asm disassembly output",
+    "v8_analyze_obfuscation": "Score bytecode-level obfuscation indicators from v8asm disassembly",
+    "v8_analyze_complexity": "Report per-function complexity from v8asm disassembly",
+    "v8_analyze_full": "Combined call graph, complexity, obfuscation and closure report",
 }
 
 

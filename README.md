@@ -583,7 +583,7 @@ The specified schema produces a constraint that has too many states for serving
 
 That is not a degradation, it is an outright break, and no client-side setting
 could work around a server that only ever offered the full set. So the bridge
-now loads `listing,function,program` (79 endpoints plus the 8 static tools) on
+now loads `listing,function,program` (79 endpoints plus the 18 static tools) on
 connect and registers the rest on demand.
 
 **If your client ignores `tools/list_changed`** it will not notice tools that
@@ -1340,6 +1340,16 @@ Defined in the Python bridge itself (instance discovery, tool-group management);
 - `load_tool_group` - Register a tool group's dynamic tools with the MCP client
 - `search_tools` - Search the full tool catalog by keyword
 - `unload_tool_group` - Unregister a tool group's dynamic tools
+- `v8_analyze_callgraph` - Extract the call graph from v8asm disassembly output
+- `v8_analyze_complexity` - Report per-function complexity from v8asm disassembly
+- `v8_analyze_full` - Combined call graph, complexity, obfuscation and closure report
+- `v8_analyze_obfuscation` - Score bytecode-level obfuscation indicators from v8asm disassembly
+- `v8_check_version` - Detect the V8 version of a .jsc file or hash a version string
+- `v8_decompile_jsc` - Decompile v8asm disassembly text to pseudo JavaScript
+- `v8_disassemble_jsc` - Disassemble a V8 .jsc code cache to bytecode text
+- `v8_patch_bytecode` - Patch bytes in a .jsc file and recompute its checksum
+- `v8_patch_info` - Show the header of a V8 .jsc file
+- `v8_symbolic_optimize` - Fold constants, rewrite MBA idioms and eliminate dead branches in decompiler output
 
 <!-- END GENERATED API REFERENCE -->
 
