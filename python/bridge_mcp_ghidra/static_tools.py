@@ -24,6 +24,7 @@ from .config import (
 )
 from .server import Context, mcp
 from .validation import validate_server_url
+from . import ida_bridge_tools as _ida_bridge_tools  # noqa: F401
 
 
 def _list_instances_sync() -> str:

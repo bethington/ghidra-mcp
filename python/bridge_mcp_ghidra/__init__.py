@@ -125,6 +125,21 @@ from .static_tools import (  # noqa: F401
     search_tools,
     unload_tool_group,
 )
+from .ida_bridge_tools import (  # noqa: F401
+    ida_add_signatures,
+    ida_analyze_pcode,
+    ida_bridge_status,
+    ida_detect_chains,
+    ida_flirt_load_state,
+    ida_flirt_save_state,
+    ida_flirt_scan,
+    ida_get_annotation,
+    ida_import_sigs_from_ghidra,
+    ida_save_annotation,
+    ida_z3_optimize,
+    ida_z3_path,
+    ida_z3_types,
+)
 from .debugger import (  # noqa: F401
     _DEBUGGER_ACTIVE,
     _debugger_enabled,
