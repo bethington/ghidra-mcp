@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 
 import pytest
 
-from tests.live.case import assert_changes
+from tests.live.case import ANY, assert_changes
 from tests.live.harness import PROGRAM
-from tests.live.state import capture, diff
+from tests.live.state import ABSENT, capture, diff
 
 DEBUG = "/BenchmarkDebug.exe"
 
@@ -54,19 +55,30 @@ def test_an_edit_reaches_only_the_program_it_names(pristine):
     assert pristine.change_token(DEBUG) == other
 
 
-def test_merge_documentation_writes_the_target_only(pristine):
-    pristine.ok("rename_function", program=PROGRAM, old_name="0x100010b6",
-                new_name="MeasureStringLength")
-    source = pristine.change_token()
-    before = capture(pristine, DEBUG)
+def test_merge_documentation_copies_every_edit_and_only_to_the_target(pristine):
+    before = capture(pristine, PROGRAM)
+    target = "/Merge/Target"
+    exported = pristine.ok("export_program", program_name=PROGRAM,
+                           output_dir=str(pristine.scratch), output_name="target")["path"]
+    pristine.ok("create_folder", path="/Merge")
+    pristine.ok("import_program", gzf_path=exported, target_folder="/Merge", target_name="Target")
+    edit(pristine)
+    source, other = pristine.change_token(), pristine.change_token(DEBUG)
+    edited = capture(pristine, PROGRAM)
 
-    pristine.ok("merge_program_documentation", source=PROGRAM, target=DEBUG, dry_run=True)
-    assert_changes(diff(before, capture(pristine, DEBUG)), {})
-    merged = pristine.ok("merge_program_documentation", source=PROGRAM, target=DEBUG)
+    pristine.ok("merge_program_documentation", source=PROGRAM, target=target, dry_run=True)
+    assert_changes(diff(before, capture(pristine, target)), {})
+    pristine.ok("merge_program_documentation", source=PROGRAM, target=target)
 
-    assert merged["source_path"] == PROGRAM and merged["target_path"] == DEBUG
-    assert pristine.change_token() == source
-    pristine.reopen(DEBUG)
+    assert_changes(diff(edited, capture(pristine, target)), {
+        # Not documentation, so the tool does not list them.
+        "option/Program Information/LiveOption": ("x", ABSENT),
+        "propertymap/live_map": (ANY, ABSENT),
+        "segment/LIVE": (ANY, ABSENT),
+        # The tag arrives without its comment.
+        "tag/math": ("why", "")})
+    assert (pristine.change_token(), pristine.change_token(DEBUG)) == (source, other)
+    pristine.ok("close_program", name=target, save=False)
 
 
 def test_comparing_programs_reads_both(server):
@@ -86,12 +98,36 @@ def test_analysis_keeps_what_a_person_named(pristine):
     assert_nothing_but_options_changed(pristine, before)
 
 
-def test_moving_the_image_base_moves_every_function(pristine):
-    before = {k for k in capture(pristine, PROGRAM) if k.endswith("/name")}
+def rebased(value):
+    """The same state with each address in the program 0x01000000 higher."""
+    def move(match):
+        address = int(match[0], 16)
+        in_program = address >> 16 in (0x1000, 0xffdf)        # the image, and its TEB block
+        return f"{(address + 0x01000000) % 2**32:08x}" if in_program else match[0]
+    return json.loads(re.sub(r"(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])", move, json.dumps(value)))
+
+
+def test_moving_the_image_base_moves_every_address_and_nothing_else(pristine):
+    def state():
+        read = capture(pristine, PROGRAM)
+        read.pop("option/Program Information/Analysis Times.Times")     # a duration
+        return read
+
+    before = state()
     pristine.ok("set_image_base", program=PROGRAM, address="0x11000000")
     assert pristine.ok("get_metadata", program=PROGRAM)["base_address"] == "11000000"
-    after = {k for k in capture(pristine, PROGRAM) if k.endswith("/name")}
-    assert after == {k.replace("fn/1000", "fn/1100") for k in before}
+    expected = {rebased(key): rebased(value) for key, value in before.items()}
+    assert_changes(diff(expected, state()), {
+        # These hold absolute addresses, and the file has no relocations to adjust them by.
+        "fn/110010d5/disassembly": ANY,
+        "fn/110011c5/disassembly": ANY,
+        "fn/1100128a/disassembly": ANY,
+        "fn/110012f5/disassembly": ANY,
+        # Its string is no longer at the address it returns.
+        "fn/110012f5/signature": ("char * __stdcall benchmark_describe(void)",
+                                  "undefined4 __stdcall benchmark_describe(void)")})
+    pristine.ok("set_image_base", program=PROGRAM, address="0x10000000")
+    assert_changes(diff(before, state()), {})
 
 
 def test_values_written_are_read_back(pristine):
