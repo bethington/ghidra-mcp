@@ -75,6 +75,7 @@ STATIC_TOOL_DESCRIPTIONS: dict[str, str] = {
     "check_tools": "Report which tools are currently registered and callable",
     "search_tools": "Search the full tool catalog by keyword",
     "import_file": "Import a binary from disk into the current project and open it",
+    "analyze_js_bundle": "Summarize the structure of a JavaScript bundle without running it",
 }
 
 

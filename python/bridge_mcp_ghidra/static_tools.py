@@ -9,7 +9,7 @@ from typing import Annotated
 
 from pydantic import Field
 
-from . import discovery, facade
+from . import discovery, facade, js_bundle
 from .connect import _connect_instance_sync
 from . import dispatch
 from . import registry
@@ -494,6 +494,32 @@ async def import_file(
         asyncio.create_task(_poll_analysis())
 
     return result
+
+
+@mcp.tool(annotations=READ_ONLY_TOOL, structured_output=False)
+async def analyze_js_bundle(
+    file_path: Annotated[
+        str,
+        Field(description="Path to a JavaScript file or bundle (for example an extracted Bun module)"),
+    ],
+) -> str:
+    """
+    Summarize the structure of a JavaScript bundle without running it.
+
+    Reports size and construct counts, esbuild-style module wrappers, embedded
+    URLs, process.env names, version and feature-flag literals, module
+    specifiers, Bun virtual paths, the most-called method names and the longer
+    string literals. Reads the file on the host running the bridge; nothing is
+    sent to Ghidra.
+
+    Args:
+        file_path: Path to a JavaScript file or bundle (for example an extracted Bun module)
+    """
+    try:
+        summary = await state.run_in_worker(js_bundle.summarize_js_bundle, file_path)
+    except js_bundle.JsBundleError as exc:
+        raise dispatch.GhidraToolError(str(exc)) from exc
+    return json.dumps(summary, indent=2)
 
 
 async def _send_log(target, level: str, data: str) -> None:
