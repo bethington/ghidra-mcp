@@ -30,6 +30,11 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Added
 
+- `analyze_bun_binary` and `extract_bun_modules` read the module graph a Bun
+  standalone executable embeds (`bun build --compile`): entry point, module
+  names, source and sourcemap sizes, bytecode sizes. The second tool writes the
+  bundled JavaScript out for analysis. Both are bridge static tools, parse the
+  `.bun` PE section or an appended graph, and need no extra dependency.
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
 - CI runs a live headless tier (`tests/live/`) on pull requests: it starts the headless server on

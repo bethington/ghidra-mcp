@@ -116,8 +116,10 @@ from .facade import (  # noqa: F401
 from .static_tools import (  # noqa: F401
     _auto_connect,
     _start_auto_connect_retry,
+    analyze_bun_binary,
     check_tools,
     connect_instance,
+    extract_bun_modules,
     import_file,
     list_instances,
     list_tool_groups,
