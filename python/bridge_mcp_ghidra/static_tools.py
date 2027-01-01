@@ -24,6 +24,7 @@ from .config import (
 )
 from .server import Context, mcp
 from .validation import validate_server_url
+from . import binary_analysis_tools as _binary_analysis_tools  # noqa: F401
 
 
 def _list_instances_sync() -> str:

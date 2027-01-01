@@ -75,6 +75,9 @@ STATIC_TOOL_DESCRIPTIONS: dict[str, str] = {
     "check_tools": "Report which tools are currently registered and callable",
     "search_tools": "Search the full tool catalog by keyword",
     "import_file": "Import a binary from disk into the current project and open it",
+    "scan_pe_file": "Scan a PE file for headers, strings, API paths, module identifiers and encoded blobs",
+    "binary_analyze_report": "Filter and rank Ghidra function/string/import JSON and build an LLM analysis prompt",
+    "disasm_bytes": "Disassemble raw bytes with Capstone (optional dependency)",
 }
 
 

@@ -115,6 +115,9 @@ MANAGEMENT_TOOL_NAMES = {
     "check_tools",
     "search_tools",
     "import_file",
+    "scan_pe_file",
+    "binary_analyze_report",
+    "disasm_bytes",
 }
 
 # WinDbg debugger proxy tools. They forward to an external dbgeng debugger

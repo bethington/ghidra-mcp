@@ -125,6 +125,11 @@ from .static_tools import (  # noqa: F401
     search_tools,
     unload_tool_group,
 )
+from .binary_analysis_tools import (  # noqa: F401
+    binary_analyze_report,
+    disasm_bytes,
+    scan_pe_file,
+)
 from .debugger import (  # noqa: F401
     _DEBUGGER_ACTIVE,
     _debugger_enabled,
