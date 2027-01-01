@@ -6,6 +6,28 @@ Complete version history for the Ghidra MCP Server project.
 
 ## Unreleased
 
+### Added — `get_functions(fields="line_map")`: which addresses each line of the C covers (#651)
+
+- A new opt-in field on `/get_functions`, single and bulk: one entry per line of
+  `decompiled_code`, `{line_number, address, comment_address, addresses}`. `addresses`
+  is every address the line's code covers, sorted; `address` is the lowest.
+  `comment_address` is where to put a comment on that line, with `set_comment` and
+  `type=pre`; Ghidra may still show it on a nearby line. It is left out when no address
+  of the line is inside the function's body, because the C would not show a comment
+  there. A line with no code of its own (blank, a brace, a declaration, a rendered
+  comment) has `addresses: []` and neither of the other two. A UI can now put an
+  addressed Ghidra comment on a line of the pseudocode, and place existing comments on
+  the lines they belong to.
+- Line numbers come from the same walk as `call_context`'s `line_number`, so the
+  two agree. Rendered comment tokens are skipped: a comment carries the address it
+  is attached to, and counting it would map the comment line to the statement under it.
+- Returned only when `fields=` names it; the full bundle is unchanged. Asking for
+  `line_map` alone decompiles, and the bundle carries the `language_id` + `variant`
+  stamp, because the lines and addresses belong to that variant's C.
+  `DecompiledOutputIsStampedTest` now checks the stamp for `line_map` as it does for
+  `decompiled_code`.
+- Thanks to @x42en for the proposal and the design.
+
 ### Added
 
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as

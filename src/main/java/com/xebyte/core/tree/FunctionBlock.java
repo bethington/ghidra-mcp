@@ -105,7 +105,7 @@ public final class FunctionBlock {
     /**
      * What a block holds in the tree: every {@code /get_functions} field except
      * {@code call_context} (a decompile per caller, and each caller's own block is in the tree)
-     * and {@code disassembly} (opt-in on both surfaces).
+     * and {@code disassembly} and {@code line_map} (opt-in on both surfaces).
      */
     public static final FunctionFacts.Options TREE_FIELDS =
             new FunctionFacts.Options(null, false, 0, 3, false);
@@ -290,6 +290,11 @@ public final class FunctionBlock {
                     + (d.get("operands") != null && !str(d.get("operands")).isEmpty()
                             ? " " + str(d.get("operands")) : ""));
         }
+        for (Object o : list(facts.get("line_map"))) {
+            Map<?, ?> l = (Map<?, ?>) o;
+            line(sb, "line", str(l.get("line_number")) + " "
+                    + String.join(" ", strings(list(l.get("addresses")))));
+        }
         if (Boolean.TRUE.equals(facts.get("decompile_failed"))) {
             line(sb, "decompile_error", oneLine(facts.get("decompile_error")));
         }
@@ -406,7 +411,7 @@ public final class FunctionBlock {
             String value = raw.substring(colon + 2);
             switch (key) {
                 case "param", "local", "decompiler_symbol", "label", "comment", "xref", "jump", "context", "disasm",
-                        "plate_issue" -> {
+                        "line", "plate_issue" -> {
                     @SuppressWarnings("unchecked")
                     List<String> items = (List<String>) out.computeIfAbsent(key, k -> new ArrayList<String>());
                     items.add(value);
