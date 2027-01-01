@@ -24,6 +24,7 @@ from .config import (
 )
 from .server import Context, mcp
 from .validation import validate_server_url
+from . import v8asm_tools as _v8asm_tools  # noqa: F401
 
 
 def _list_instances_sync() -> str:

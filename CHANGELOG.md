@@ -30,6 +30,13 @@ Complete version history for the Ghidra MCP Server project.
 
 ### Added
 
+- Ten v8asm static tools for V8 code-cache (`.jsc`) files: `v8_disassemble_jsc`,
+  `v8_decompile_jsc` and `v8_check_version` run a v8asm checkout pointed to by
+  `GHIDRA_MCP_V8ASM_DIR`; `v8_patch_info` and `v8_patch_bytecode` parse, patch and
+  re-checksum the header without external tools; `v8_symbolic_optimize` folds
+  constants, rewrites mixed boolean-arithmetic idioms and (with z3 installed)
+  eliminates dead branches; `v8_analyze_callgraph`, `v8_analyze_obfuscation`,
+  `v8_analyze_complexity` and `v8_analyze_full` summarize disassembly text.
 - `extract_iocs_with_context` reports Nano (XNO) addresses (`nano_` or legacy `xrb_`) as
   `nano_address` IOCs, with the same +0.4 confidence as `bitcoin_address`.
 - CI runs a live headless tier (`tests/live/`) on pull requests: it starts the headless server on
